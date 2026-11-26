@@ -1,0 +1,13 @@
+
+data/*.csv
+
+*.csv
+*.pkl
+*.joblib
+*.h5
+*.pt
+*.onnx
+*.zip
+*.tar.gz
+oulad_data/
+data/
