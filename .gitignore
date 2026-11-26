@@ -11,3 +11,5 @@ data/*.csv
 *.tar.gz
 oulad_data/
 data/
+
+!data/dataset.csv
