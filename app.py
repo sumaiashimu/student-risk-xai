@@ -789,19 +789,96 @@ st.markdown(
 
     .governance-footer { background-color: #EFF6FF; border-left: 4px solid #2563EB; padding: 1rem; border-radius: 4px; margin-top: 2rem; font-size: 0.85rem; color: #1E40AF; }
 
-    /* Academic Counterfactual Simulator Styling */
+    /* Executive What-If Simulator Styling */
+    .cf-header-strip {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        padding: 0.75rem 1rem;
+        margin-bottom: 0.9rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .cf-mod-badge-active {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #1D4ED8;
+        background: #DBEAFE;
+        border: 1px solid #93C5FD;
+        padding: 3px 10px;
+        border-radius: 999px;
+    }
+    .cf-mod-badge-idle {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #475569;
+        background: #F1F5F9;
+        border: 1px solid #E2E8F0;
+        padding: 3px 10px;
+        border-radius: 999px;
+    }
+    .cf-section-label {
+        font-size: 0.76rem;
+        font-weight: 800;
+        color: #0F172A;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 0.55rem;
+    }
     .cf-band-card {
-        padding: 12px 14px;
+        padding: 0.8rem 1rem;
         border-radius: 10px;
         line-height: 1.35;
         height: 100%;
     }
+    .cf-bar-wrap {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        padding: 0.85rem 1rem;
+        margin-top: 0.85rem;
+    }
+    .cf-bar-track {
+        position: relative;
+        height: 10px;
+        background: #E2E8F0;
+        border-radius: 999px;
+        overflow: visible;
+        margin: 0.45rem 0 0.35rem 0;
+    }
+    .cf-bar-fill-base {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 10px;
+        border-radius: 999px;
+        background: #64748B;
+        opacity: 0.45;
+    }
+    .cf-bar-fill-sim {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 10px;
+        border-radius: 999px;
+    }
+    .cf-thresh-marker {
+        position: absolute;
+        top: -4px;
+        width: 2px;
+        height: 18px;
+        background: #0F172A;
+        z-index: 3;
+    }
     .cf-note-box {
         background-color: #F8FAFC;
         border: 1px solid #E2E8F0;
-        border-left: 4px solid #3B82F6;
+        border-left: 4px solid #2563EB;
         border-radius: 8px;
-        padding: 0.8rem 1rem;
+        padding: 0.85rem 1rem;
         font-size: 0.82rem;
         color: #334155;
         margin-top: 0.85rem;
@@ -1948,17 +2025,9 @@ with tab3:
   st.markdown("<br>", unsafe_allow_html=True)
   with st.expander(
       "🧪 Interactive 'What-If' Scenario Simulator (Counterfactual Analysis)",
-      expanded=True,
+      expanded=False,
   ):
-    st.markdown(
-        "Adjust actionable student indicators to simulate counterfactual dropout"
-        " risk against the active threshold"
-        f" (**{int(risk_threshold * 100)}%**). Changes apply immediately to a"
-        " cloned record and update both SHAP deltas and the PDF report."
-    )
-
     is_xyz_cohort = "XYZ" in selected_dataset or "UCI" in selected_dataset
-
     cf_owner_key = "cf_active_student_key"
     current_cf_token = f"{dataset_path}_{student_idx}"
 
@@ -2020,60 +2089,94 @@ with tab3:
         st.session_state[grade_state_key] = round(base_grade_val, 2)
         st.session_state[preset_state_key] = "Baseline (Current Record)"
 
-      p_col, r_col = st.columns([3.5, 1.2])
-      with p_col:
-        st.selectbox(
-            "Scenario Preset (Optional):",
-            options=[
-                "Custom / Manual",
-                "Baseline (Current Record)",
-                "Tuition Cleared (Paid Up-to-Date)",
-                "Tuition in Arrears (Unpaid)",
-                "Grade Improvement (+2.0 pts)",
-                "Combined Support (Paid + Grade Boost)",
-            ],
-            key=preset_state_key,
-            on_change=_on_xyz_preset_change,
-        )
-      with r_col:
-        st.markdown(
-            "<div style='margin-top: 28px;'></div>", unsafe_allow_html=True
-        )
-        st.button(
-            "↺ Reset to Baseline",
-            key=f"cf_reset_btn_{current_cf_token}",
-            on_click=_reset_xyz_baseline,
-            use_container_width=True,
-        )
+      cur_t_val = st.session_state.get(tuition_state_key, base_tuition_int)
+      cur_g_val = st.session_state.get(grade_state_key, round(base_grade_val, 2))
+      has_active_overrides = (int(cur_t_val) != base_tuition_int) or (
+          abs(float(cur_g_val) - base_grade_val) >= 0.01
+      )
+      mode_badge_html = (
+          '<span class="cf-mod-badge-active">● Active Scenario Overrides</span>'
+          if has_active_overrides
+          else '<span class="cf-mod-badge-idle">○ Baseline State</span>'
+      )
 
-      c1, c2 = st.columns(2)
-      with c1:
-        sim_tuition = st.radio(
-            "Actionable Lever 1 — Tuition Fee Status:",
-            options=[1, 0],
-            format_func=lambda v: (
-                "Fully Paid Up-to-Date (1)"
-                if v == 1
-                else "Outstanding Arrears (0)"
-            ),
-            key=tuition_state_key,
+      st.markdown(
+          f"""
+          <div class="cf-header-strip">
+              <span style="font-size:0.82rem; color:#475569;">
+                  Modify actionable student indicators below to preview risk and SHAP shifts.
+              </span>
+              {mode_badge_html}
+          </div>
+          """,
+          unsafe_allow_html=True,
+      )
+
+      with st.container(border=True):
+        st.markdown(
+            '<div class="cf-section-label">Scenario Preset &amp; Actionable Levers</div>',
+            unsafe_allow_html=True,
         )
-      with c2:
-        sim_grade = st.slider(
-            "Actionable Lever 2 — 1st Sem Average Grade (0.0–20.0):",
-            min_value=0.0,
-            max_value=20.0,
-            step=0.25,
-            key=grade_state_key,
-        )
+        p_col, r_col = st.columns([3.6, 1.2], vertical_alignment="bottom")
+        with p_col:
+          st.selectbox(
+              "Preset Scenario",
+              options=[
+                  "Custom / Manual",
+                  "Baseline (Current Record)",
+                  "Tuition Cleared (Paid Up-to-Date)",
+                  "Tuition in Arrears (Unpaid)",
+                  "Grade Improvement (+2.0 pts)",
+                  "Combined Support (Paid + Grade Boost)",
+              ],
+              key=preset_state_key,
+              on_change=_on_xyz_preset_change,
+          )
+        with r_col:
+          st.button(
+              "↺ Reset Baseline",
+              key=f"cf_reset_btn_{current_cf_token}",
+              on_click=_reset_xyz_baseline,
+              use_container_width=True,
+          )
+
+        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+        c1, c2 = st.columns(2, gap="large")
+        with c1:
+          with st.container(border=True):
+            sim_tuition = st.radio(
+                "Lever 1 — Tuition Fee Status",
+                options=[1, 0],
+                format_func=lambda v: (
+                    "✅ Paid Up-to-Date (1)"
+                    if v == 1
+                    else "🚨 Outstanding Arrears (0)"
+                ),
+                key=tuition_state_key,
+            )
+            base_t_label = (
+                "Paid Up-to-Date (1)" if base_tuition_int == 1 else "Arrears (0)"
+            )
+            st.caption(f"Baseline: **{base_t_label}**")
+
+        with c2:
+          with st.container(border=True):
+            sim_grade = st.slider(
+                "Lever 2 — 1st Sem Average Grade (0.0–20.0)",
+                min_value=0.0,
+                max_value=20.0,
+                step=0.25,
+                key=grade_state_key,
+            )
+            st.caption(
+                f"Baseline: **{base_grade_val:.2f} / 20.00** &nbsp;|&nbsp; Delta:"
+                f" **{float(sim_grade) - base_grade_val:+.2f} pts**"
+            )
 
       overrides_raw = {
           "tuition_fees_up_to_date": int(sim_tuition),
           "curricular_units_1st_sem_(grade)": float(sim_grade),
       }
-      base_t_label = (
-          "Paid Up-to-Date (1)" if base_tuition_int == 1 else "Arrears (0)"
-      )
       sim_t_label = (
           "Paid Up-to-Date (1)" if int(sim_tuition) == 1 else "Arrears (0)"
       )
@@ -2082,8 +2185,8 @@ with tab3:
               "Indicator": "Tuition Fee Status",
               "Baseline": base_t_label,
               "Simulated": sim_t_label,
-              "Status": (
-                  "Modified"
+              "Delta": (
+                  "Changed"
                   if int(sim_tuition) != base_tuition_int
                   else "Unchanged"
               ),
@@ -2092,7 +2195,7 @@ with tab3:
               "Indicator": "1st Sem Average Grade",
               "Baseline": f"{base_grade_val:.2f} / 20.00",
               "Simulated": f"{float(sim_grade):.2f} / 20.00",
-              "Status": (
+              "Delta": (
                   f"{float(sim_grade) - base_grade_val:+.2f} pts"
                   if abs(float(sim_grade) - base_grade_val) >= 0.01
                   else "Unchanged"
@@ -2160,48 +2263,85 @@ with tab3:
         st.session_state[score_state_key] = round(base_score_val, 1)
         st.session_state[preset_state_key] = "Baseline (Current Record)"
 
-      p_col, r_col = st.columns([3.5, 1.2])
-      with p_col:
-        st.selectbox(
-            "Scenario Preset (Optional):",
-            options=[
-                "Custom / Manual",
-                "Baseline (Current Record)",
-                "VLE Engagement Boost (+250 clicks)",
-                "Assessment Score Gain (+10 pts)",
-                "Combined Support (VLE + Score Boost)",
-            ],
-            key=preset_state_key,
-            on_change=_on_oulad_preset_change,
-        )
-      with r_col:
-        st.markdown(
-            "<div style='margin-top: 28px;'></div>", unsafe_allow_html=True
-        )
-        st.button(
-            "↺ Reset to Baseline",
-            key=f"cf_reset_btn_{current_cf_token}",
-            on_click=_reset_oulad_baseline,
-            use_container_width=True,
-        )
+      cur_c_val = st.session_state.get(clicks_state_key, base_clicks_val)
+      cur_s_val = st.session_state.get(score_state_key, round(base_score_val, 1))
+      has_active_overrides = (int(cur_c_val) != base_clicks_val) or (
+          abs(float(cur_s_val) - base_score_val) >= 0.1
+      )
+      mode_badge_html = (
+          '<span class="cf-mod-badge-active">● Active Scenario Overrides</span>'
+          if has_active_overrides
+          else '<span class="cf-mod-badge-idle">○ Baseline State</span>'
+      )
 
-      c1, c2 = st.columns(2)
-      with c1:
-        sim_clicks = st.slider(
-            "Actionable Lever 1 — Early VLE Interactions (Clicks):",
-            min_value=0,
-            max_value=3000,
-            step=50,
-            key=clicks_state_key,
+      st.markdown(
+          f"""
+          <div class="cf-header-strip">
+              <span style="font-size:0.82rem; color:#475569;">
+                  Modify actionable student indicators below to preview risk and SHAP shifts.
+              </span>
+              {mode_badge_html}
+          </div>
+          """,
+          unsafe_allow_html=True,
+      )
+
+      with st.container(border=True):
+        st.markdown(
+            '<div class="cf-section-label">Scenario Preset &amp; Actionable Levers</div>',
+            unsafe_allow_html=True,
         )
-      with c2:
-        sim_score = st.slider(
-            "Actionable Lever 2 — Early Assessment Avg Score (0–100):",
-            min_value=0.0,
-            max_value=100.0,
-            step=1.0,
-            key=score_state_key,
-        )
+        p_col, r_col = st.columns([3.6, 1.2], vertical_alignment="bottom")
+        with p_col:
+          st.selectbox(
+              "Preset Scenario",
+              options=[
+                  "Custom / Manual",
+                  "Baseline (Current Record)",
+                  "VLE Engagement Boost (+250 clicks)",
+                  "Assessment Score Gain (+10 pts)",
+                  "Combined Support (VLE + Score Boost)",
+              ],
+              key=preset_state_key,
+              on_change=_on_oulad_preset_change,
+          )
+        with r_col:
+          st.button(
+              "↺ Reset Baseline",
+              key=f"cf_reset_btn_{current_cf_token}",
+              on_click=_reset_oulad_baseline,
+              use_container_width=True,
+          )
+
+        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+        c1, c2 = st.columns(2, gap="large")
+        with c1:
+          with st.container(border=True):
+            sim_clicks = st.slider(
+                "Lever 1 — Early VLE Interactions (Clicks)",
+                min_value=0,
+                max_value=3000,
+                step=50,
+                key=clicks_state_key,
+            )
+            st.caption(
+                f"Baseline: **{base_clicks_val:,} clicks** &nbsp;|&nbsp; Delta:"
+                f" **{int(sim_clicks) - base_clicks_val:+,}**"
+            )
+
+        with c2:
+          with st.container(border=True):
+            sim_score = st.slider(
+                "Lever 2 — Early Assessment Avg Score (0–100)",
+                min_value=0.0,
+                max_value=100.0,
+                step=1.0,
+                key=score_state_key,
+            )
+            st.caption(
+                f"Baseline: **{base_score_val:.1f} / 100.0** &nbsp;|&nbsp; Delta:"
+                f" **{float(sim_score) - base_score_val:+.1f} pts**"
+            )
 
       overrides_raw = {
           "early_vle_clicks": int(sim_clicks),
@@ -2212,7 +2352,7 @@ with tab3:
               "Indicator": "Early VLE Interactions",
               "Baseline": f"{base_clicks_val:,} Clicks",
               "Simulated": f"{int(sim_clicks):,} Clicks",
-              "Status": (
+              "Delta": (
                   f"{int(sim_clicks) - base_clicks_val:+,} clicks"
                   if int(sim_clicks) != base_clicks_val
                   else "Unchanged"
@@ -2222,7 +2362,7 @@ with tab3:
               "Indicator": "Early Assessment Avg Score",
               "Baseline": f"{base_score_val:.1f} / 100.0",
               "Simulated": f"{float(sim_score):.1f} / 100.0",
-              "Status": (
+              "Delta": (
                   f"{float(sim_score) - base_score_val:+.1f} pts"
                   if abs(float(sim_score) - base_score_val) >= 0.1
                   else "Unchanged"
@@ -2251,7 +2391,6 @@ with tab3:
     prob_diff = sim_prob - prob_risk
     sim_tier, _ = get_risk_tier(sim_prob, risk_threshold)
 
-    # Build up-to-date counterfactual summary for the PDF report
     cf_pdf_payload = {
         "baseline_risk_pct": prob_risk * 100,
         "simulated_risk_pct": sim_prob * 100,
@@ -2265,155 +2404,214 @@ with tab3:
     }
     st.session_state[f"cf_pdf_payload_{student_idx}"] = cf_pdf_payload
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    m_a, m_b, m_c = st.columns(3)
-    with m_a:
-      st.metric(
-          label="Baseline Predicted Risk",
-          value=f"{prob_risk * 100:.1f}%",
-          help="Predicted dropout probability before any simulated changes.",
-      )
-    with m_b:
-      st.metric(
-          label="Counterfactual Risk Level",
-          value=f"{sim_prob * 100:.1f}%",
-          delta=f"{prob_diff * 100:+.1f} pp",
-          delta_color="inverse",
-          help="Simulated probability and percentage-point shift vs. baseline.",
-      )
-    with m_c:
-      if sim_prob >= 0.70:
-        b_bg, b_bd, b_fg = "#FEF2F2", "#FCA5A5", "#991B1B"
-      elif sim_prob >= risk_threshold:
-        b_bg, b_bd, b_fg = "#FFFBEB", "#FDE68A", "#92400E"
-      else:
-        b_bg, b_bd, b_fg = "#ECFDF5", "#A7F3D0", "#065F46"
-
+    # --- STEP 2: SIMULATED RISK IMPACT ---
+    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+    with st.container(border=True):
       st.markdown(
-          f"""
-                <div class="cf-band-card" style="background-color:{b_bg}; border:1px solid {b_bd}; color:{b_fg};">
-                    <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; opacity:0.85;">Simulated Risk Band</div>
-                    <div style="font-size:0.98rem; font-weight:800; margin-top:4px;">{sim_tier}</div>
-                </div>
-            """,
+          '<div class="cf-section-label">Simulated Risk Outcome</div>',
           unsafe_allow_html=True,
       )
 
-    comparison_rows.append({
-        "Indicator": "Predicted Dropout Probability",
-        "Baseline": f"{prob_risk * 100:.1f}%",
-        "Simulated": f"{sim_prob * 100:.1f}%",
-        "Status": f"{prob_diff * 100:+.1f} pp",
-    })
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.dataframe(
-        pd.DataFrame(comparison_rows), use_container_width=True, hide_index=True
-    )
-
-    # SHAP Delta Comparison Subsection
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown("##### Δ SHAP Explanation Shift (Baseline vs. Simulated)")
-    st.caption(
-        "Shows how each feature's local SHAP contribution changes under the"
-        " simulated scenario (negative ΔSHAP = lowers log-odds risk;"
-        " positive ΔSHAP = raises log-odds risk)."
-    )
-
-    shap_delta_df = compute_shap_delta_df(
-        explainer=explainer,
-        base_model_row=student_data,
-        sim_model_row=sim_model_df,
-        features=features,
-        top_n=6,
-    )
-
-    delta_plot_df = shap_delta_df.sort_values(by="Delta_SHAP", ascending=True)
-    delta_colors = [
-        "#EF4444" if d > 0 else "#10B981" for d in delta_plot_df["Delta_SHAP"]
-    ]
-    delta_labels = [
-        f" {d:+.3f} (Sim: {s:+.2f})"
-        for d, s in zip(
-            delta_plot_df["Delta_SHAP"], delta_plot_df["Simulated_SHAP"]
+      m_a, m_b, m_c = st.columns([1, 1, 1.2], gap="medium")
+      with m_a:
+        st.metric(
+            label="Baseline Risk",
+            value=f"{prob_risk * 100:.1f}%",
+            help="Original model dropout probability for this student.",
         )
-    ]
-
-    fig_delta = go.Figure(
-        go.Bar(
-            x=delta_plot_df["Delta_SHAP"],
-            y=delta_plot_df["Friendly_Feature"],
-            orientation="h",
-            marker=dict(color=delta_colors),
-            text=delta_labels,
-            textposition="outside",
-            cliponaxis=False,
+      with m_b:
+        st.metric(
+            label="Simulated Risk",
+            value=f"{sim_prob * 100:.1f}%",
+            delta=f"{prob_diff * 100:+.1f} pp",
+            delta_color="inverse",
+            help="Percentage-point shift relative to baseline risk.",
         )
-    )
-    x_min_d = min(float(delta_plot_df["Delta_SHAP"].min()), -0.25) - 0.5
-    x_max_d = max(float(delta_plot_df["Delta_SHAP"].max()), 0.25) + 0.5
-    fig_delta.update_layout(
-        xaxis=dict(
-            title="ΔSHAP (Simulated − Baseline)",
-            zeroline=True,
-            zerolinewidth=2,
-            zerolinecolor="#64748B",
-            showgrid=True,
-            gridcolor="#F1F5F9",
-            range=[x_min_d, x_max_d],
-        ),
-        yaxis=dict(showgrid=False, tickfont=dict(size=11, color="#1E293B")),
-        height=240,
-        margin=dict(l=10, r=110, t=15, b=20),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-    )
-    st.plotly_chart(fig_delta, use_container_width=True)
+      with m_c:
+        if sim_prob >= 0.70:
+          b_bg, b_bd, b_fg, sim_bar_hex = (
+              "#FEF2F2",
+              "#FCA5A5",
+              "#991B1B",
+              "#EF4444",
+          )
+        elif sim_prob >= risk_threshold:
+          b_bg, b_bd, b_fg, sim_bar_hex = (
+              "#FFFBEB",
+              "#FDE68A",
+              "#92400E",
+              "#F59E0B",
+          )
+        else:
+          b_bg, b_bd, b_fg, sim_bar_hex = (
+              "#ECFDF5",
+              "#A7F3D0",
+              "#065F46",
+              "#10B981",
+          )
 
-    delta_table_df = shap_delta_df[
-        ["Friendly_Feature", "Baseline_SHAP", "Simulated_SHAP", "Delta_SHAP"]
-    ].rename(
-        columns={
-            "Friendly_Feature": "Feature",
-            "Baseline_SHAP": "Baseline SHAP",
-            "Simulated_SHAP": "Simulated SHAP",
-            "Delta_SHAP": "ΔSHAP",
-        }
-    )
-    st.dataframe(
-        delta_table_df.style.format({
-            "Baseline SHAP": "{:+.3f}",
-            "Simulated SHAP": "{:+.3f}",
-            "ΔSHAP": "{:+.3f}",
-        }),
-        use_container_width=True,
-        hide_index=True,
-    )
+        thresh_note = (
+            f"Above {int(risk_threshold * 100)}% trigger line"
+            if sim_prob >= risk_threshold
+            else f"Below {int(risk_threshold * 100)}% trigger line"
+        )
+        st.markdown(
+            f"""
+            <div class="cf-band-card" style="background-color:{b_bg}; border:1px solid {b_bd}; color:{b_fg};">
+                <div style="font-size:0.69rem; font-weight:700; text-transform:uppercase; opacity:0.85;">Simulated Risk Tier</div>
+                <div style="font-size:0.96rem; font-weight:800; margin-top:2px;">{sim_tier}</div>
+                <div style="font-size:0.73rem; font-weight:600; margin-top:4px; opacity:0.92;">{thresh_note}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+      base_pct_clamped = float(np.clip(prob_risk * 100, 0.0, 100.0))
+      sim_pct_clamped = float(np.clip(sim_prob * 100, 0.0, 100.0))
+      thresh_pct_clamped = float(np.clip(risk_threshold * 100, 0.0, 100.0))
+
+      st.markdown(
+          f"""
+          <div class="cf-bar-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:0.74rem; font-weight:600; color:#475569;">
+                  <span>Baseline: <b>{prob_risk * 100:.1f}%</b> &nbsp;→&nbsp; Simulated: <b style="color:{sim_bar_hex};">{sim_prob * 100:.1f}%</b></span>
+                  <span>Alert Threshold: <b>{int(risk_threshold * 100)}%</b></span>
+              </div>
+              <div class="cf-bar-track">
+                  <div class="cf-bar-fill-base" style="width:{base_pct_clamped:.1f}%;"></div>
+                  <div class="cf-bar-fill-sim" style="width:{sim_pct_clamped:.1f}%; background:{sim_bar_hex};"></div>
+                  <div class="cf-thresh-marker" style="left:{thresh_pct_clamped:.1f}%;" title="Alert Threshold ({int(risk_threshold * 100)}%)"></div>
+              </div>
+          </div>
+          """,
+          unsafe_allow_html=True,
+      )
+
+      comparison_rows.append({
+          "Indicator": "Predicted Dropout Probability",
+          "Baseline": f"{prob_risk * 100:.1f}%",
+          "Simulated": f"{sim_prob * 100:.1f}%",
+          "Delta": f"{prob_diff * 100:+.1f} pp",
+      })
+      st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+      st.dataframe(
+          pd.DataFrame(comparison_rows),
+          use_container_width=True,
+          hide_index=True,
+      )
+
+    # --- STEP 3: SHAP DELTA COMPARISON ---
+    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+    with st.container(border=True):
+      st.markdown(
+          '<div class="cf-section-label">Feature Attribution Shift (ΔSHAP)</div>',
+          unsafe_allow_html=True,
+      )
+      st.caption(
+          "Top features ranked by absolute SHAP change (green = reduces risk "
+          "contribution; red = increases risk contribution)."
+      )
+
+      shap_delta_df = compute_shap_delta_df(
+          explainer=explainer,
+          base_model_row=student_data,
+          sim_model_row=sim_model_df,
+          features=features,
+          top_n=6,
+      )
+
+      chart_col, tbl_col = st.columns([1.25, 1.0], gap="medium")
+
+      with chart_col:
+        delta_plot_df = shap_delta_df.sort_values(by="Delta_SHAP", ascending=True)
+        delta_colors = [
+            "#EF4444" if d > 0 else "#10B981"
+            for d in delta_plot_df["Delta_SHAP"]
+        ]
+        delta_labels = [f" {d:+.3f}" for d in delta_plot_df["Delta_SHAP"]]
+
+        fig_delta = go.Figure(
+            go.Bar(
+                x=delta_plot_df["Delta_SHAP"],
+                y=delta_plot_df["Friendly_Feature"],
+                orientation="h",
+                marker=dict(color=delta_colors),
+                text=delta_labels,
+                textposition="outside",
+                cliponaxis=False,
+            )
+        )
+        x_min_d = min(float(delta_plot_df["Delta_SHAP"].min()), -0.20) - 0.45
+        x_max_d = max(float(delta_plot_df["Delta_SHAP"].max()), 0.20) + 0.45
+        fig_delta.update_layout(
+            xaxis=dict(
+                title="ΔSHAP (Simulated − Baseline)",
+                zeroline=True,
+                zerolinewidth=2,
+                zerolinecolor="#64748B",
+                showgrid=True,
+                gridcolor="#F1F5F9",
+                range=[x_min_d, x_max_d],
+            ),
+            yaxis=dict(showgrid=False, tickfont=dict(size=11, color="#1E293B")),
+            height=245,
+            margin=dict(l=8, r=70, t=12, b=20),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+        )
+        st.plotly_chart(fig_delta, use_container_width=True)
+
+      with tbl_col:
+        delta_table_df = shap_delta_df[
+            [
+                "Friendly_Feature",
+                "Baseline_SHAP",
+                "Simulated_SHAP",
+                "Delta_SHAP",
+            ]
+        ].rename(
+            columns={
+                "Friendly_Feature": "Feature",
+                "Baseline_SHAP": "Base",
+                "Simulated_SHAP": "Sim",
+                "Delta_SHAP": "ΔSHAP",
+            }
+        )
+        st.dataframe(
+            delta_table_df.style.format({
+                "Base": "{:+.2f}",
+                "Sim": "{:+.2f}",
+                "ΔSHAP": "{:+.3f}",
+            }),
+            use_container_width=True,
+            hide_index=True,
+            height=245,
+        )
 
     if abs(prob_diff) < 0.0005:
       interp_summary = (
-          f"Simulated inputs produce no measurable shift ({prob_risk * 100:.1f}%"
-          f" → {sim_prob * 100:.1f}%) for Student #{student_idx}."
+          f"Simulated inputs show no measurable change ({prob_risk * 100:.1f}% "
+          f"→ {sim_prob * 100:.1f}%) for Student #{student_idx}."
       )
     elif prob_diff < 0:
       interp_summary = (
-          f"Simulated adjustments reduce estimated dropout risk for Student"
-          f" #{student_idx} by **{abs(prob_diff) * 100:.1f} percentage"
-          f" points** ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+          f"Simulated adjustments lower estimated dropout risk for Student "
+          f"#{student_idx} by <b>{abs(prob_diff) * 100:.1f} percentage points</b> "
+          f"({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
       )
     else:
       interp_summary = (
-          f"Simulated adjustments increase estimated dropout risk for Student"
-          f" #{student_idx} by **+{prob_diff * 100:.1f} percentage points**"
-          f" ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+          f"Simulated adjustments raise estimated dropout risk for Student "
+          f"#{student_idx} by <b>+{prob_diff * 100:.1f} percentage points</b> "
+          f"({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
       )
 
     st.markdown(
         f"""
-            <div class="cf-note-box">
-                <strong>Scenario Evaluation:</strong> {interp_summary}<br>
-                <span style="color:#64748B;"><strong>Academic & Methodological Note:</strong> Counterfactual and ΔSHAP outputs reflect model-estimated shifts under feature perturbations on the trained pipeline; they support structured advising exploration rather than establishing causal treatment effects.</span>
-            </div>
+        <div class="cf-note-box">
+            <strong>Takeaway:</strong> {interp_summary}<br>
+            <span style="color:#64748B;"><strong>Note:</strong> Counterfactual and ΔSHAP results illustrate model sensitivity to indicator changes on a cloned record and are intended to guide advising discussions rather than infer causal effects.</span>
+        </div>
         """,
         unsafe_allow_html=True,
     )
