@@ -25,9 +25,13 @@ def clean_pdf_text(text: str) -> str:
       text.replace("🚨", "[CRITICAL]")
       .replace("⚠️", "[WARNING]")
       .replace("✅", "[OK]")
-  )
-  text = (
-      text.replace("🟢", "[LOW RISK]")
+      .replace("🟢", "[LOW RISK]")
+      .replace("→", "->")
+      .replace("≥", ">=")
+      .replace("≤", "<=")
+      .replace("—", "-")
+      .replace("–", "-")
+      .replace("•", "*")
       .replace("📈", "")
       .replace("🌟", "")
       .replace("📧", "")
@@ -36,6 +40,7 @@ def clean_pdf_text(text: str) -> str:
       .replace("📅", "")
       .replace("📚", "")
       .replace("💳", "")
+      .replace("🧪", "")
   )
   return text.encode("latin-1", "replace").decode("latin-1")
 
@@ -49,22 +54,23 @@ def generate_student_pdf_report(
     display_df,
     advisor_actions,
     advisor_notes,
+    counterfactual_summary=None,
 ):
   pdf = FPDF()
   pdf.add_page()
-  pdf.set_auto_page_break(auto=True, margin=8)
+  pdf.set_auto_page_break(auto=False)
 
   # Header Banner
   pdf.set_fill_color(15, 23, 42)  # Dark Slate (#0F172A)
-  pdf.rect(0, 0, 210, 30, "F")
+  pdf.rect(0, 0, 210, 26, "F")
 
-  pdf.set_xy(10, 5)
-  pdf.set_font("Helvetica", "B", 15)
+  pdf.set_xy(10, 4.5)
+  pdf.set_font("Helvetica", "B", 14)
   pdf.set_text_color(255, 255, 255)
-  pdf.cell(0, 8, "STUDENT SUCCESS & EARLY WARNING CASE REPORT", ln=True, align="L")
+  pdf.cell(0, 7, "STUDENT SUCCESS & EARLY WARNING CASE REPORT", ln=True, align="L")
 
-  pdf.set_xy(10, 14)
-  pdf.set_font("Helvetica", "", 9)
+  pdf.set_xy(10, 13)
+  pdf.set_font("Helvetica", "", 8.5)
   pdf.set_text_color(148, 163, 184)
   clean_cohort = clean_pdf_text(dataset_name)
   pdf.cell(
@@ -77,28 +83,28 @@ def generate_student_pdf_report(
   )
 
   # Executive Summary & KPI Grid
-  pdf.set_xy(10, 34)
+  pdf.set_xy(10, 30)
   pdf.set_draw_color(226, 232, 240)
   pdf.set_fill_color(248, 250, 252)
-  pdf.rect(10, 34, 190, 22, "DF")
+  pdf.rect(10, 30, 190, 20, "DF")
 
   # Col 1: Student Record ID
-  pdf.set_xy(14, 37)
-  pdf.set_font("Helvetica", "B", 8)
+  pdf.set_xy(14, 32.5)
+  pdf.set_font("Helvetica", "B", 7.5)
   pdf.set_text_color(100, 116, 139)
-  pdf.cell(50, 4, "STUDENT PROFILE", ln=True)
+  pdf.cell(50, 3.5, "STUDENT PROFILE", ln=True)
   pdf.set_x(14)
-  pdf.set_font("Helvetica", "B", 10)
+  pdf.set_font("Helvetica", "B", 9.5)
   pdf.set_text_color(15, 23, 42)
-  pdf.cell(50, 5.5, clean_pdf_text(f"Record #{student_idx}"), ln=False)
+  pdf.cell(50, 5, clean_pdf_text(f"Record #{student_idx}"), ln=False)
 
   # Col 2: Predicted Risk Category
-  pdf.set_xy(75, 37)
-  pdf.set_font("Helvetica", "B", 8)
+  pdf.set_xy(75, 32.5)
+  pdf.set_font("Helvetica", "B", 7.5)
   pdf.set_text_color(100, 116, 139)
-  pdf.cell(60, 4, "PREDICTED RISK TIER", ln=True)
+  pdf.cell(60, 3.5, "PREDICTED RISK TIER", ln=True)
   pdf.set_x(75)
-  pdf.set_font("Helvetica", "B", 9.5)
+  pdf.set_font("Helvetica", "B", 9)
   clean_category = clean_pdf_text(risk_category)
   if prob_risk >= 0.70:
     pdf.set_text_color(220, 38, 38)
@@ -106,105 +112,144 @@ def generate_student_pdf_report(
     pdf.set_text_color(217, 119, 6)
   else:
     pdf.set_text_color(22, 163, 74)
-  pdf.cell(60, 5.5, clean_category[:32], ln=False)
+  pdf.cell(60, 5, clean_category[:32], ln=False)
 
   # Col 3: Calculated Probability
-  pdf.set_xy(142, 37)
-  pdf.set_font("Helvetica", "B", 8)
+  pdf.set_xy(142, 32.5)
+  pdf.set_font("Helvetica", "B", 7.5)
   pdf.set_text_color(100, 116, 139)
-  pdf.cell(50, 4, "DROPOUT PROBABILITY", ln=True)
+  pdf.cell(50, 3.5, "DROPOUT PROBABILITY", ln=True)
   pdf.set_x(142)
-  pdf.set_font("Helvetica", "B", 11)
+  pdf.set_font("Helvetica", "B", 10.5)
   pdf.set_text_color(15, 23, 42)
-  pdf.cell(50, 5.5, f"{prob_risk * 100:.1f}%", ln=True)
+  pdf.cell(50, 5, f"{prob_risk * 100:.1f}%", ln=True)
 
-  # Footer Note Bar
-  pdf.set_xy(14, 48)
-  pdf.set_font("Helvetica", "I", 7.5)
+  # Footer Note Bar inside KPI box
+  pdf.set_xy(14, 43.5)
+  pdf.set_font("Helvetica", "I", 7.2)
   pdf.set_text_color(100, 116, 139)
   pdf.cell(
       0,
       4,
-      "Automated early decision-support report for academic advising"
-      " protocols.",
+      "Automated early decision-support report for academic advising protocols.",
       ln=True,
   )
 
   # Local SHAP Risk Drivers Table
-  pdf.set_xy(10, 60)
-  pdf.set_font("Helvetica", "B", 11)
+  pdf.set_xy(10, 53.5)
+  pdf.set_font("Helvetica", "B", 10)
   pdf.set_text_color(15, 23, 42)
-  pdf.cell(0, 6, "Primary Outcome Drivers (Local Feature Impact)", ln=True)
+  pdf.cell(0, 5.5, "Primary Outcome Drivers (Local Feature Impact)", ln=True)
 
   pdf.set_fill_color(241, 245, 249)
-  pdf.set_font("Helvetica", "B", 8.5)
+  pdf.set_font("Helvetica", "B", 8)
   pdf.set_text_color(51, 65, 85)
-  pdf.cell(85, 5.5, " Feature Description", border=1, fill=True)
-  pdf.cell(55, 5.5, " Recorded Student Value", border=1, fill=True)
-  pdf.cell(50, 5.5, " SHAP Impact Weight", border=1, fill=True, ln=True)
+  pdf.cell(85, 5, " Feature Description", border=1, fill=True)
+  pdf.cell(55, 5, " Recorded Student Value", border=1, fill=True)
+  pdf.cell(50, 5, " SHAP Impact Weight", border=1, fill=True, ln=True)
 
-  pdf.set_font("Helvetica", "", 8.5)
+  pdf.set_font("Helvetica", "", 8)
   for _, row in display_df.iterrows():
     feature_name = clean_pdf_text(str(row["Friendly_Feature"]))[:42]
     recorded_val = clean_pdf_text(str(row["Formatted_Value"]))[:28]
     shap_val = float(row["SHAP_Contribution"])
 
     pdf.set_text_color(30, 41, 59)
-    pdf.cell(85, 5, f" {feature_name}", border=1)
-    pdf.cell(55, 5, f" {recorded_val}", border=1)
+    pdf.cell(85, 4.6, f" {feature_name}", border=1)
+    pdf.cell(55, 4.6, f" {recorded_val}", border=1)
 
     if shap_val > 0:
       pdf.set_text_color(220, 38, 38)
-      pdf.cell(50, 5, f" +{shap_val:.3f} (Escalates Risk)", border=1, ln=True)
+      pdf.cell(50, 4.6, f" +{shap_val:.3f} (Escalates Risk)", border=1, ln=True)
     else:
       pdf.set_text_color(22, 163, 74)
-      pdf.cell(50, 5, f" {shap_val:.3f} (Protective)", border=1, ln=True)
+      pdf.cell(50, 4.6, f" {shap_val:.3f} (Protective)", border=1, ln=True)
+
+  # Counterfactual Scenario Simulation Summary (Integrated)
+  pdf.ln(2.5)
+  pdf.set_font("Helvetica", "B", 10)
+  pdf.set_text_color(15, 23, 42)
+  pdf.cell(0, 5.5, "Counterfactual 'What-If' Simulation Summary", ln=True)
+
+  pdf.set_fill_color(248, 250, 252)
+  pdf.set_draw_color(203, 213, 225)
+  pdf.set_font("Helvetica", "", 8)
+  pdf.set_text_color(30, 41, 59)
+
+  if counterfactual_summary:
+    cf_base_pct = counterfactual_summary.get("baseline_risk_pct", prob_risk * 100)
+    cf_sim_pct = counterfactual_summary.get("simulated_risk_pct", prob_risk * 100)
+    cf_delta_pp = counterfactual_summary.get("delta_pp", 0.0)
+    cf_tier_clean = clean_pdf_text(
+        counterfactual_summary.get("simulated_tier", risk_category)
+    )
+    cf_changes_str = clean_pdf_text(
+        counterfactual_summary.get("changes_summary", "Baseline record")
+    )
+
+    cf_line_1 = (
+        f"Baseline Risk: {cf_base_pct:.1f}% -> Simulated Risk: {cf_sim_pct:.1f}% "
+        f"({cf_delta_pp:+.1f} pp) | Simulated Tier: {cf_tier_clean}"
+    )
+    cf_line_2 = f"Simulated Adjustments: {cf_changes_str[:115]}"
+    pdf.multi_cell(
+        190, 4.3, f" {cf_line_1}\n {cf_line_2}", border=1, fill=True
+    )
+  else:
+    pdf.cell(
+        190,
+        4.8,
+        " No active counterfactual scenario overrides recorded (Baseline profile evaluated).",
+        border=1,
+        fill=True,
+        ln=True,
+    )
 
   # Advisor Actions Log & Notes
-  pdf.ln(3)
-  pdf.set_font("Helvetica", "B", 11)
+  pdf.ln(2.5)
+  pdf.set_font("Helvetica", "B", 10)
   pdf.set_text_color(15, 23, 42)
-  pdf.cell(0, 6, "Advisory Action Log & Consultation Notes", ln=True)
+  pdf.cell(0, 5.5, "Advisory Action Log & Consultation Notes", ln=True)
 
-  pdf.set_font("Helvetica", "B", 8.5)
+  pdf.set_font("Helvetica", "B", 8)
   pdf.set_text_color(51, 65, 85)
-  pdf.cell(0, 5, "Initiated Action Steps:", ln=True)
+  pdf.cell(0, 4.5, "Initiated Action Steps:", ln=True)
 
-  pdf.set_font("Helvetica", "", 8.5)
+  pdf.set_font("Helvetica", "", 8)
   pdf.set_text_color(30, 41, 59)
   if len(advisor_actions) > 0:
-    for act in advisor_actions:
+    for act in advisor_actions[:4]:
       clean_act = clean_pdf_text(act)
-      pdf.cell(0, 4.5, f"  [X]  {clean_act}", ln=True)
+      pdf.cell(0, 4.2, f"  [X]  {clean_act}", ln=True)
   else:
     pdf.cell(
         0,
-        4.5,
+        4.2,
         "  [ ] No specific intervention checkboxes selected during session.",
         ln=True,
     )
 
-  pdf.ln(2.5)
-  pdf.set_font("Helvetica", "B", 8.5)
+  pdf.ln(2)
+  pdf.set_font("Helvetica", "B", 8)
   pdf.set_text_color(51, 65, 85)
-  pdf.cell(0, 5, "Advisor Session Notes:", ln=True)
+  pdf.cell(0, 4.5, "Advisor Session Notes:", ln=True)
 
-  pdf.set_font("Helvetica", "I", 8.5)
+  pdf.set_font("Helvetica", "I", 8)
   pdf.set_text_color(71, 85, 105)
   notes_text = (
       clean_pdf_text(advisor_notes.strip())
       if advisor_notes and advisor_notes.strip()
       else "No consultation notes recorded for this session."
   )
-  pdf.multi_cell(190, 4.5, f'"{notes_text}"', border=1)
+  pdf.multi_cell(190, 4.2, f'"{notes_text[:240]}"', border=1)
 
   # Footer
-  pdf.set_y(-12)
-  pdf.set_font("Helvetica", "", 7.5)
+  pdf.set_y(-10)
+  pdf.set_font("Helvetica", "", 7.2)
   pdf.set_text_color(148, 163, 184)
   pdf.cell(
       0,
-      6,
+      5,
       "Confidential - For Academic Advising & Institutional Decision-Support |"
       " Single Page Report",
       align="C",
@@ -455,36 +500,6 @@ def format_recorded_value(feature_name: str, val) -> str:
   return f"{val_num:.1f}" if val_num % 1 != 0 else f"{val_int}"
 
 
-def categorize_uci_grade(score_20):
-  if score_20 >= 18:
-    return "A - 90% and above"
-  elif score_20 >= 16:
-    return "B - 80% and above"
-  elif score_20 >= 14:
-    return "C - 70% and above"
-  elif score_20 >= 12:
-    return "D - 60% and above"
-  elif score_20 >= 10:
-    return "E - 50% and above"
-  else:
-    return "F - Below 50%"
-
-
-def categorize_oulad_score(score_100):
-  if score_100 >= 90:
-    return "A - 90% and above"
-  elif score_100 >= 80:
-    return "B - 80% and above"
-  elif score_100 >= 70:
-    return "C - 70% and above"
-  elif score_100 >= 60:
-    return "D - 60% and above"
-  elif score_100 >= 50:
-    return "E - 55% and above"
-  else:
-    return "F - 45% and above"
-
-
 def filter_cohort_data(df_raw, y_series, selected_school, selected_year):
   filtered_df = df_raw.copy()
   filtered_y = y_series.copy()
@@ -527,6 +542,98 @@ def get_risk_tier(prob, threshold):
     return "✅ Low Risk (On Track)", "kpi-value-low"
 
 
+def build_counterfactual_model_input(
+    base_model_row: pd.DataFrame,
+    base_raw_row: pd.Series,
+    overrides_raw: dict,
+    scaler,
+    features: list,
+) -> pd.DataFrame:
+  """
+  Applies simulated raw-scale feature changes cleanly and transforms into the
+  exact feature space expected by the trained XGBoost model.
+  """
+  sim_model_df = base_model_row.copy()
+
+  if scaler is not None and hasattr(scaler, "transform"):
+    try:
+      if hasattr(scaler, "feature_names_in_"):
+        scaler_cols = list(scaler.feature_names_in_)
+        raw_for_scaler = pd.DataFrame(
+            [
+                {
+                    col: (
+                        overrides_raw[col]
+                        if col in overrides_raw
+                        else (
+                            base_raw_row[col]
+                            if col in base_raw_row.index
+                            else 0.0
+                        )
+                    )
+                    for col in scaler_cols
+                }
+            ],
+            columns=scaler_cols,
+        )
+        for col in scaler_cols:
+          raw_for_scaler[col] = pd.to_numeric(
+              raw_for_scaler[col], errors="coerce"
+          ).fillna(0.0)
+
+        scaled_vals = scaler.transform(raw_for_scaler)[0]
+        for col, scaled_v in zip(scaler_cols, scaled_vals):
+          if col in sim_model_df.columns:
+            sim_model_df[col] = scaled_v
+      else:
+        for col, val in overrides_raw.items():
+          if col in sim_model_df.columns:
+            sim_model_df[col] = val
+    except Exception:
+      for col, val in overrides_raw.items():
+        if col in sim_model_df.columns:
+          sim_model_df[col] = val
+  else:
+    for col, val in overrides_raw.items():
+      if col in sim_model_df.columns:
+        sim_model_df[col] = val
+
+  return sim_model_df[features]
+
+
+def compute_shap_delta_df(
+    explainer,
+    base_model_row: pd.DataFrame,
+    sim_model_row: pd.DataFrame,
+    features: list,
+    top_n: int = 6,
+) -> pd.DataFrame:
+  """Computes baseline vs. simulated SHAP contributions and delta per feature."""
+  base_sv = explainer.shap_values(base_model_row)
+  sim_sv = explainer.shap_values(sim_model_row)
+
+  if isinstance(base_sv, list):
+    base_arr = np.asarray(base_sv[-1])[0]
+    sim_arr = np.asarray(sim_sv[-1])[0]
+  else:
+    base_arr = np.asarray(base_sv)[0]
+    sim_arr = np.asarray(sim_sv)[0]
+
+  delta_arr = sim_arr - base_arr
+  df_delta = pd.DataFrame({
+      "Feature": features,
+      "Friendly_Feature": [clean_feature_display_name(f) for f in features],
+      "Baseline_SHAP": base_arr,
+      "Simulated_SHAP": sim_arr,
+      "Delta_SHAP": delta_arr,
+      "Abs_Delta": np.abs(delta_arr),
+  })
+  df_delta = (
+      df_delta.sort_values(by="Abs_Delta", ascending=False).head(top_n).copy()
+  )
+  return df_delta
+
+
 # ---------------------------------------------------------
 # PAGE CONFIG & PROFESSIONAL EXECUTIVE CSS
 # ---------------------------------------------------------
@@ -540,9 +647,9 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    /* Global App Background */
-    .stApp { background-color: #F8FAFC; }
-    
+    /* Global Light App Background */
+    .stApp { background-color: #F8FAFC; color: #0F172A; }
+
     /* Sidebar Toggle Button Overrides */
     [data-testid="stSidebarCollapseButton"] {
         position: absolute !important;
@@ -555,7 +662,7 @@ st.markdown(
         padding: 4px 8px !important;
         box-shadow: none !important;
     }
-    
+
     [data-testid="stSidebarExpandButton"],
     [data-testid="collapsedControl"] {
         position: fixed !important;
@@ -574,13 +681,13 @@ st.markdown(
         background-color: #E2E8F0 !important;
         color: #0F172A !important;
     }
-    
+
     [data-testid="stSidebarExpandButton"]:hover,
     [data-testid="collapsedControl"]:hover {
         background-color: #1E293B !important;
         color: #38BDF8 !important;
     }
-    
+
     [data-testid="stSidebarExpandButton"] svg,
     [data-testid="collapsedControl"] svg {
         fill: #FFFFFF !important;
@@ -593,7 +700,7 @@ st.markdown(
         border-right: 1px solid #E2E8F0 !important;
         padding-top: 1rem;
     }
-    
+
     .sb-section-title {
         font-size: 0.85rem;
         font-weight: 700;
@@ -610,7 +717,7 @@ st.markdown(
         color: #64748B;
         margin-bottom: 0.8rem;
     }
-    
+
     .sb-status-badge {
         background-color: #DCFCE7;
         color: #15803D;
@@ -633,7 +740,7 @@ st.markdown(
     }
     .inst-title { font-size: 1.75rem; font-weight: 800; margin: 0; color: #FFFFFF; letter-spacing: -0.5px; }
     .inst-subtitle { font-size: 0.88rem; color: #94A3B8; margin-top: 0.35rem; }
-    
+
     /* Tab Bar Overrides */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
@@ -659,7 +766,7 @@ st.markdown(
         color: #0F172A !important;
         font-weight: 700 !important;
     }
-    
+
     /* Elegant KPI Cards */
     .card-green-light {
         background-color: #ECFDF5;
@@ -681,7 +788,24 @@ st.markdown(
     .metric-label-light { font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
 
     .governance-footer { background-color: #EFF6FF; border-left: 4px solid #2563EB; padding: 1rem; border-radius: 4px; margin-top: 2rem; font-size: 0.85rem; color: #1E40AF; }
-    .counterfactual-box { background-color: #F1F5F9; padding: 1.2rem; border-radius: 8px; border: 1px solid #CBD5E1; margin-top: 1rem; }
+
+    /* Academic Counterfactual Simulator Styling */
+    .cf-band-card {
+        padding: 12px 14px;
+        border-radius: 10px;
+        line-height: 1.35;
+        height: 100%;
+    }
+    .cf-note-box {
+        background-color: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-left: 4px solid #3B82F6;
+        border-radius: 8px;
+        padding: 0.8rem 1rem;
+        font-size: 0.82rem;
+        color: #334155;
+        margin-top: 0.85rem;
+    }
     </style>
 """,
     unsafe_allow_html=True,
@@ -802,6 +926,7 @@ def load_pipeline(path: str):
       X_test_raw,
       y_train,
       y_test,
+      scaler,
       features,
       results_df,
       best_model,
@@ -818,6 +943,7 @@ with st.spinner(f"Loading and processing {selected_dataset}..."):
       X_test_raw,
       y_train,
       y_test,
+      scaler,
       features,
       results_df,
       model,
@@ -826,7 +952,7 @@ with st.spinner(f"Loading and processing {selected_dataset}..."):
       mean_abs_shap,
   ) = load_pipeline(dataset_path)
 
-# Modernized Tab Navigation (Grade & Performance Analysis hidden)
+# Modernized Tab Navigation
 tab1, tab3 = st.tabs(
     ["📊 Institutional Overview", "👤 Individual Case Inspection"]
 )
@@ -1123,60 +1249,6 @@ with tab1:
           f" <b>{int(risk_threshold*100)}%</b>.</div>",
           unsafe_allow_html=True,
       )
-
-# ---------------------------------------------------------
-# TAB 2: GRADE & PERFORMANCE ANALYSIS (HIDDEN)
-# ---------------------------------------------------------
-# with tab2:
-#     st.subheader("Overall Grade Trends & Performance Reports")
-#     st.markdown("Academic success depends on monitoring student performance at individual, class, and school-wide levels.")
-#
-#     f_col1, f_col2, f_col3 = st.columns(3)
-#     with f_col1:
-#         st.selectbox("Marking Period", ["Semester 1", "Semester 2"])
-#     with f_col2:
-#         st.selectbox("Grade / Level", ["All Levels", "Undergraduate Year 1", "Undergraduate Year 2", "Postgraduate"])
-#     with f_col3:
-#         st.selectbox("Course Program", ["All Courses", "Management", "Informatics", "Social Service", "Agronomy"])
-#
-#     st.markdown("<br>", unsafe_allow_html=True)
-#
-#     if 'curricular_units_1st_sem_(grade)' in df_filtered.columns:
-#         grades_series = df_filtered['curricular_units_1st_sem_(grade)'].apply(categorize_uci_grade)
-#     elif 'early_avg_score' in df_filtered.columns:
-#         grades_series = df_filtered['early_avg_score'].apply(categorize_oulad_score)
-#     else:
-#         grades_series = pd.Series(np.random.choice(
-#             ['A - 90% and above', 'B - 80% and above', 'C - 70% and above', 'D - 60% and above', 'E - 55% and above', 'F - 45% and above'],
-#             size=len(y_filtered),
-#             p=[0.152, 0.301, 0.221, 0.176, 0.100, 0.050]
-#         ))
-#
-#     grade_counts = grades_series.value_counts().reset_index()
-#     grade_counts.columns = ['Grade Category', 'Number of Students']
-#
-#     col_chart, col_insights = st.columns([1.2, 1])
-#
-#     with col_chart:
-#         st.markdown("#### Grade Distribution")
-#         fig_grade = px.pie(
-#             grade_counts,
-#             names='Grade Category',
-#             values='Number of Students',
-#             color_discrete_sequence=['#16A34A', '#2563EB', '#DC2626', '#EA580C', '#9333EA', '#06B6D4'],
-#             hole=0.0
-#         )
-#         fig_grade.update_traces(textinfo='percent', textfont_size=13)
-#         fig_grade.update_layout(margin=dict(t=10, b=10, l=10, r=10), height=300)
-#         st.plotly_chart(fig_grade, use_container_width=True)
-#
-#     with col_insights:
-#         st.markdown("#### Grade & Performance Analysis Insights")
-#         st.markdown("""
-#         * **Overall Grade Trends & Performance Reports:** Measures academic progress across early evaluation windows.
-#         * **Comparative Analysis Across Subjects:** Identifies course modules with higher rates of grade drop-off to target early academic interventions.
-#         * **Resource Allocation Insights:** Enables academic departments to allocate tutoring and advising hours where performance scores lag.
-#         """)
 
 # ---------------------------------------------------------
 # TAB 3: INDIVIDUAL CASE INSPECTION & SEARCH
@@ -1868,18 +1940,497 @@ with tab3:
       st.toast("Notes saved to PDF report.")
 
     st.markdown("<br>", unsafe_allow_html=True)
+    pdf_download_slot = st.empty()
 
-    pdf_bytes = generate_student_pdf_report(
-        student_idx=student_idx,
-        prob_risk=prob_risk,
-        risk_category=risk_category,
-        dataset_name=selected_dataset,
-        student_raw=student_raw,
-        display_df=display_df,
-        advisor_actions=advisor_actions_logged,
-        advisor_notes=current_notes,
+  # ---------------------------------------------------------
+  # COUNTERFACTUAL SIMULATOR + SHAP DELTA + PDF INTEGRATION
+  # ---------------------------------------------------------
+  st.markdown("<br>", unsafe_allow_html=True)
+  with st.expander(
+      "🧪 Interactive 'What-If' Scenario Simulator (Counterfactual Analysis)",
+      expanded=True,
+  ):
+    st.markdown(
+        "Adjust actionable student indicators to simulate counterfactual dropout"
+        " risk against the active threshold"
+        f" (**{int(risk_threshold * 100)}%**). Changes apply immediately to a"
+        " cloned record and update both SHAP deltas and the PDF report."
     )
 
+    is_xyz_cohort = "XYZ" in selected_dataset or "UCI" in selected_dataset
+
+    cf_owner_key = "cf_active_student_key"
+    current_cf_token = f"{dataset_path}_{student_idx}"
+
+    if is_xyz_cohort:
+      base_tuition_int = (
+          1
+          if get_raw_col("tuition_fees_up_to_date", 1, student_raw)
+          in [1, "1", True]
+          else 0
+      )
+      base_grade_val = float(
+          np.clip(
+              float(
+                  get_raw_col(
+                      "curricular_units_1st_sem_(grade)", 10.0, student_raw
+                  )
+              ),
+              0.0,
+              20.0,
+          )
+      )
+
+      tuition_state_key = f"cf_tuition_val_{current_cf_token}"
+      grade_state_key = f"cf_grade_val_{current_cf_token}"
+      preset_state_key = f"cf_preset_val_{current_cf_token}"
+
+      if st.session_state.get(cf_owner_key) != current_cf_token:
+        st.session_state[cf_owner_key] = current_cf_token
+        st.session_state[tuition_state_key] = base_tuition_int
+        st.session_state[grade_state_key] = round(base_grade_val, 2)
+        st.session_state[preset_state_key] = "Custom / Manual"
+
+      if tuition_state_key not in st.session_state:
+        st.session_state[tuition_state_key] = base_tuition_int
+      if grade_state_key not in st.session_state:
+        st.session_state[grade_state_key] = round(base_grade_val, 2)
+
+      def _on_xyz_preset_change():
+        choice = st.session_state.get(preset_state_key)
+        if choice == "Baseline (Current Record)":
+          st.session_state[tuition_state_key] = base_tuition_int
+          st.session_state[grade_state_key] = round(base_grade_val, 2)
+        elif choice == "Tuition Cleared (Paid Up-to-Date)":
+          st.session_state[tuition_state_key] = 1
+        elif choice == "Tuition in Arrears (Unpaid)":
+          st.session_state[tuition_state_key] = 0
+        elif choice == "Grade Improvement (+2.0 pts)":
+          st.session_state[grade_state_key] = round(
+              min(20.0, base_grade_val + 2.0), 2
+          )
+        elif choice == "Combined Support (Paid + Grade Boost)":
+          st.session_state[tuition_state_key] = 1
+          st.session_state[grade_state_key] = round(
+              min(20.0, max(14.0, base_grade_val + 2.5)), 2
+          )
+
+      def _reset_xyz_baseline():
+        st.session_state[tuition_state_key] = base_tuition_int
+        st.session_state[grade_state_key] = round(base_grade_val, 2)
+        st.session_state[preset_state_key] = "Baseline (Current Record)"
+
+      p_col, r_col = st.columns([3.5, 1.2])
+      with p_col:
+        st.selectbox(
+            "Scenario Preset (Optional):",
+            options=[
+                "Custom / Manual",
+                "Baseline (Current Record)",
+                "Tuition Cleared (Paid Up-to-Date)",
+                "Tuition in Arrears (Unpaid)",
+                "Grade Improvement (+2.0 pts)",
+                "Combined Support (Paid + Grade Boost)",
+            ],
+            key=preset_state_key,
+            on_change=_on_xyz_preset_change,
+        )
+      with r_col:
+        st.markdown(
+            "<div style='margin-top: 28px;'></div>", unsafe_allow_html=True
+        )
+        st.button(
+            "↺ Reset to Baseline",
+            key=f"cf_reset_btn_{current_cf_token}",
+            on_click=_reset_xyz_baseline,
+            use_container_width=True,
+        )
+
+      c1, c2 = st.columns(2)
+      with c1:
+        sim_tuition = st.radio(
+            "Actionable Lever 1 — Tuition Fee Status:",
+            options=[1, 0],
+            format_func=lambda v: (
+                "Fully Paid Up-to-Date (1)"
+                if v == 1
+                else "Outstanding Arrears (0)"
+            ),
+            key=tuition_state_key,
+        )
+      with c2:
+        sim_grade = st.slider(
+            "Actionable Lever 2 — 1st Sem Average Grade (0.0–20.0):",
+            min_value=0.0,
+            max_value=20.0,
+            step=0.25,
+            key=grade_state_key,
+        )
+
+      overrides_raw = {
+          "tuition_fees_up_to_date": int(sim_tuition),
+          "curricular_units_1st_sem_(grade)": float(sim_grade),
+      }
+      base_t_label = (
+          "Paid Up-to-Date (1)" if base_tuition_int == 1 else "Arrears (0)"
+      )
+      sim_t_label = (
+          "Paid Up-to-Date (1)" if int(sim_tuition) == 1 else "Arrears (0)"
+      )
+      comparison_rows = [
+          {
+              "Indicator": "Tuition Fee Status",
+              "Baseline": base_t_label,
+              "Simulated": sim_t_label,
+              "Status": (
+                  "Modified"
+                  if int(sim_tuition) != base_tuition_int
+                  else "Unchanged"
+              ),
+          },
+          {
+              "Indicator": "1st Sem Average Grade",
+              "Baseline": f"{base_grade_val:.2f} / 20.00",
+              "Simulated": f"{float(sim_grade):.2f} / 20.00",
+              "Status": (
+                  f"{float(sim_grade) - base_grade_val:+.2f} pts"
+                  if abs(float(sim_grade) - base_grade_val) >= 0.01
+                  else "Unchanged"
+              ),
+          },
+      ]
+      changes_list = []
+      if int(sim_tuition) != base_tuition_int:
+        changes_list.append(f"Tuition: {base_t_label} -> {sim_t_label}")
+      if abs(float(sim_grade) - base_grade_val) >= 0.01:
+        changes_list.append(
+            f"1st Sem Grade: {base_grade_val:.2f} -> {float(sim_grade):.2f}"
+        )
+
+    else:
+      base_clicks_val = int(
+          np.clip(
+              int(get_raw_col("early_vle_clicks", 100, student_raw)), 0, 3000
+          )
+      )
+      base_score_val = float(
+          np.clip(
+              float(get_raw_col("early_avg_score", 50.0, student_raw)),
+              0.0,
+              100.0,
+          )
+      )
+
+      clicks_state_key = f"cf_clicks_val_{current_cf_token}"
+      score_state_key = f"cf_score_val_{current_cf_token}"
+      preset_state_key = f"cf_preset_val_{current_cf_token}"
+
+      if st.session_state.get(cf_owner_key) != current_cf_token:
+        st.session_state[cf_owner_key] = current_cf_token
+        st.session_state[clicks_state_key] = base_clicks_val
+        st.session_state[score_state_key] = round(base_score_val, 1)
+        st.session_state[preset_state_key] = "Custom / Manual"
+
+      if clicks_state_key not in st.session_state:
+        st.session_state[clicks_state_key] = base_clicks_val
+      if score_state_key not in st.session_state:
+        st.session_state[score_state_key] = round(base_score_val, 1)
+
+      def _on_oulad_preset_change():
+        choice = st.session_state.get(preset_state_key)
+        if choice == "Baseline (Current Record)":
+          st.session_state[clicks_state_key] = base_clicks_val
+          st.session_state[score_state_key] = round(base_score_val, 1)
+        elif choice == "VLE Engagement Boost (+250 clicks)":
+          st.session_state[clicks_state_key] = min(3000, base_clicks_val + 250)
+        elif choice == "Assessment Score Gain (+10 pts)":
+          st.session_state[score_state_key] = round(
+              min(100.0, base_score_val + 10.0), 1
+          )
+        elif choice == "Combined Support (VLE + Score Boost)":
+          st.session_state[clicks_state_key] = min(
+              3000, max(600, base_clicks_val + 300)
+          )
+          st.session_state[score_state_key] = round(
+              min(100.0, max(70.0, base_score_val + 12.0)), 1
+          )
+
+      def _reset_oulad_baseline():
+        st.session_state[clicks_state_key] = base_clicks_val
+        st.session_state[score_state_key] = round(base_score_val, 1)
+        st.session_state[preset_state_key] = "Baseline (Current Record)"
+
+      p_col, r_col = st.columns([3.5, 1.2])
+      with p_col:
+        st.selectbox(
+            "Scenario Preset (Optional):",
+            options=[
+                "Custom / Manual",
+                "Baseline (Current Record)",
+                "VLE Engagement Boost (+250 clicks)",
+                "Assessment Score Gain (+10 pts)",
+                "Combined Support (VLE + Score Boost)",
+            ],
+            key=preset_state_key,
+            on_change=_on_oulad_preset_change,
+        )
+      with r_col:
+        st.markdown(
+            "<div style='margin-top: 28px;'></div>", unsafe_allow_html=True
+        )
+        st.button(
+            "↺ Reset to Baseline",
+            key=f"cf_reset_btn_{current_cf_token}",
+            on_click=_reset_oulad_baseline,
+            use_container_width=True,
+        )
+
+      c1, c2 = st.columns(2)
+      with c1:
+        sim_clicks = st.slider(
+            "Actionable Lever 1 — Early VLE Interactions (Clicks):",
+            min_value=0,
+            max_value=3000,
+            step=50,
+            key=clicks_state_key,
+        )
+      with c2:
+        sim_score = st.slider(
+            "Actionable Lever 2 — Early Assessment Avg Score (0–100):",
+            min_value=0.0,
+            max_value=100.0,
+            step=1.0,
+            key=score_state_key,
+        )
+
+      overrides_raw = {
+          "early_vle_clicks": int(sim_clicks),
+          "early_avg_score": float(sim_score),
+      }
+      comparison_rows = [
+          {
+              "Indicator": "Early VLE Interactions",
+              "Baseline": f"{base_clicks_val:,} Clicks",
+              "Simulated": f"{int(sim_clicks):,} Clicks",
+              "Status": (
+                  f"{int(sim_clicks) - base_clicks_val:+,} clicks"
+                  if int(sim_clicks) != base_clicks_val
+                  else "Unchanged"
+              ),
+          },
+          {
+              "Indicator": "Early Assessment Avg Score",
+              "Baseline": f"{base_score_val:.1f} / 100.0",
+              "Simulated": f"{float(sim_score):.1f} / 100.0",
+              "Status": (
+                  f"{float(sim_score) - base_score_val:+.1f} pts"
+                  if abs(float(sim_score) - base_score_val) >= 0.1
+                  else "Unchanged"
+              ),
+          },
+      ]
+      changes_list = []
+      if int(sim_clicks) != base_clicks_val:
+        changes_list.append(
+            f"VLE Clicks: {base_clicks_val:,} -> {int(sim_clicks):,}"
+        )
+      if abs(float(sim_score) - base_score_val) >= 0.1:
+        changes_list.append(
+            f"Early Score: {base_score_val:.1f} -> {float(sim_score):.1f}"
+        )
+
+    # Compute counterfactual prediction
+    sim_model_df = build_counterfactual_model_input(
+        base_model_row=student_data,
+        base_raw_row=student_raw,
+        overrides_raw=overrides_raw,
+        scaler=scaler,
+        features=features,
+    )
+    sim_prob = float(model.predict_proba(sim_model_df)[0][1])
+    prob_diff = sim_prob - prob_risk
+    sim_tier, _ = get_risk_tier(sim_prob, risk_threshold)
+
+    # Build up-to-date counterfactual summary for the PDF report
+    cf_pdf_payload = {
+        "baseline_risk_pct": prob_risk * 100,
+        "simulated_risk_pct": sim_prob * 100,
+        "delta_pp": prob_diff * 100,
+        "simulated_tier": sim_tier,
+        "changes_summary": (
+            "; ".join(changes_list)
+            if changes_list
+            else "No lever changes from baseline"
+        ),
+    }
+    st.session_state[f"cf_pdf_payload_{student_idx}"] = cf_pdf_payload
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    m_a, m_b, m_c = st.columns(3)
+    with m_a:
+      st.metric(
+          label="Baseline Predicted Risk",
+          value=f"{prob_risk * 100:.1f}%",
+          help="Predicted dropout probability before any simulated changes.",
+      )
+    with m_b:
+      st.metric(
+          label="Counterfactual Risk Level",
+          value=f"{sim_prob * 100:.1f}%",
+          delta=f"{prob_diff * 100:+.1f} pp",
+          delta_color="inverse",
+          help="Simulated probability and percentage-point shift vs. baseline.",
+      )
+    with m_c:
+      if sim_prob >= 0.70:
+        b_bg, b_bd, b_fg = "#FEF2F2", "#FCA5A5", "#991B1B"
+      elif sim_prob >= risk_threshold:
+        b_bg, b_bd, b_fg = "#FFFBEB", "#FDE68A", "#92400E"
+      else:
+        b_bg, b_bd, b_fg = "#ECFDF5", "#A7F3D0", "#065F46"
+
+      st.markdown(
+          f"""
+                <div class="cf-band-card" style="background-color:{b_bg}; border:1px solid {b_bd}; color:{b_fg};">
+                    <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; opacity:0.85;">Simulated Risk Band</div>
+                    <div style="font-size:0.98rem; font-weight:800; margin-top:4px;">{sim_tier}</div>
+                </div>
+            """,
+          unsafe_allow_html=True,
+      )
+
+    comparison_rows.append({
+        "Indicator": "Predicted Dropout Probability",
+        "Baseline": f"{prob_risk * 100:.1f}%",
+        "Simulated": f"{sim_prob * 100:.1f}%",
+        "Status": f"{prob_diff * 100:+.1f} pp",
+    })
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.dataframe(
+        pd.DataFrame(comparison_rows), use_container_width=True, hide_index=True
+    )
+
+    # SHAP Delta Comparison Subsection
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("##### Δ SHAP Explanation Shift (Baseline vs. Simulated)")
+    st.caption(
+        "Shows how each feature's local SHAP contribution changes under the"
+        " simulated scenario (negative ΔSHAP = lowers log-odds risk;"
+        " positive ΔSHAP = raises log-odds risk)."
+    )
+
+    shap_delta_df = compute_shap_delta_df(
+        explainer=explainer,
+        base_model_row=student_data,
+        sim_model_row=sim_model_df,
+        features=features,
+        top_n=6,
+    )
+
+    delta_plot_df = shap_delta_df.sort_values(by="Delta_SHAP", ascending=True)
+    delta_colors = [
+        "#EF4444" if d > 0 else "#10B981" for d in delta_plot_df["Delta_SHAP"]
+    ]
+    delta_labels = [
+        f" {d:+.3f} (Sim: {s:+.2f})"
+        for d, s in zip(
+            delta_plot_df["Delta_SHAP"], delta_plot_df["Simulated_SHAP"]
+        )
+    ]
+
+    fig_delta = go.Figure(
+        go.Bar(
+            x=delta_plot_df["Delta_SHAP"],
+            y=delta_plot_df["Friendly_Feature"],
+            orientation="h",
+            marker=dict(color=delta_colors),
+            text=delta_labels,
+            textposition="outside",
+            cliponaxis=False,
+        )
+    )
+    x_min_d = min(float(delta_plot_df["Delta_SHAP"].min()), -0.25) - 0.5
+    x_max_d = max(float(delta_plot_df["Delta_SHAP"].max()), 0.25) + 0.5
+    fig_delta.update_layout(
+        xaxis=dict(
+            title="ΔSHAP (Simulated − Baseline)",
+            zeroline=True,
+            zerolinewidth=2,
+            zerolinecolor="#64748B",
+            showgrid=True,
+            gridcolor="#F1F5F9",
+            range=[x_min_d, x_max_d],
+        ),
+        yaxis=dict(showgrid=False, tickfont=dict(size=11, color="#1E293B")),
+        height=240,
+        margin=dict(l=10, r=110, t=15, b=20),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+    )
+    st.plotly_chart(fig_delta, use_container_width=True)
+
+    delta_table_df = shap_delta_df[
+        ["Friendly_Feature", "Baseline_SHAP", "Simulated_SHAP", "Delta_SHAP"]
+    ].rename(
+        columns={
+            "Friendly_Feature": "Feature",
+            "Baseline_SHAP": "Baseline SHAP",
+            "Simulated_SHAP": "Simulated SHAP",
+            "Delta_SHAP": "ΔSHAP",
+        }
+    )
+    st.dataframe(
+        delta_table_df.style.format({
+            "Baseline SHAP": "{:+.3f}",
+            "Simulated SHAP": "{:+.3f}",
+            "ΔSHAP": "{:+.3f}",
+        }),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    if abs(prob_diff) < 0.0005:
+      interp_summary = (
+          f"Simulated inputs produce no measurable shift ({prob_risk * 100:.1f}%"
+          f" → {sim_prob * 100:.1f}%) for Student #{student_idx}."
+      )
+    elif prob_diff < 0:
+      interp_summary = (
+          f"Simulated adjustments reduce estimated dropout risk for Student"
+          f" #{student_idx} by **{abs(prob_diff) * 100:.1f} percentage"
+          f" points** ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+      )
+    else:
+      interp_summary = (
+          f"Simulated adjustments increase estimated dropout risk for Student"
+          f" #{student_idx} by **+{prob_diff * 100:.1f} percentage points**"
+          f" ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+      )
+
+    st.markdown(
+        f"""
+            <div class="cf-note-box">
+                <strong>Scenario Evaluation:</strong> {interp_summary}<br>
+                <span style="color:#64748B;"><strong>Academic & Methodological Note:</strong> Counterfactual and ΔSHAP outputs reflect model-estimated shifts under feature perturbations on the trained pipeline; they support structured advising exploration rather than establishing causal treatment effects.</span>
+            </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+  # Render PDF download button with latest simulated counterfactual state
+  pdf_bytes = generate_student_pdf_report(
+      student_idx=student_idx,
+      prob_risk=prob_risk,
+      risk_category=risk_category,
+      dataset_name=selected_dataset,
+      student_raw=student_raw,
+      display_df=display_df,
+      advisor_actions=advisor_actions_logged,
+      advisor_notes=current_notes,
+      counterfactual_summary=cf_pdf_payload,
+  )
+  with pdf_download_slot:
     st.download_button(
         label="📄 Export Case Report & Log (PDF)",
         data=pdf_bytes,
@@ -1887,109 +2438,10 @@ with tab3:
         mime="application/pdf",
         use_container_width=True,
         help=(
-            "Generate and download a single-page PDF case summary and advising"
-            " log."
+            "Generate and download a single-page PDF case summary, simulation"
+            " summary, and advising log."
         ),
     )
-
-  # COUNTERFACTUAL SIMULATOR
-  st.markdown("<br>", unsafe_allow_html=True)
-  with st.expander(
-      "🧪 Interactive 'What-If' Scenario Simulator (Counterfactual Analysis)",
-      expanded=False,
-  ):
-    st.markdown(
-        "Adjust key modifiable student indicators below to re-run prediction"
-        " models live and test prospective intervention strategies:"
-    )
-
-    sim_data = student_data.copy()
-    sim_col1, sim_col2 = st.columns(2)
-
-    if "XYZ" in selected_dataset or "UCI" in selected_dataset:
-      with sim_col1:
-        sim_tuition = st.radio(
-            "Simulate Tuition Fee Status:",
-            options=[1, 0],
-            format_func=lambda x: (
-                "Fully Paid Up-to-Date" if x == 1 else "Outstanding Arrears"
-            ),
-            index=(
-                0
-                if get_raw_col("tuition_fees_up_to_date", 1, student_raw)
-                in [1, "1", True]
-                else 1
-            ),
-        )
-        if "tuition_fees_up_to_date" in sim_data.columns:
-          sim_data["tuition_fees_up_to_date"] = sim_tuition
-
-      with sim_col2:
-        sim_grade = st.slider(
-            "Simulate 1st Sem Average Grade (0-20):",
-            0.0,
-            20.0,
-            float(
-                get_raw_col("curricular_units_1st_sem_(grade)", 10.0, student_raw)
-            ),
-            0.5,
-        )
-        if "curricular_units_1st_sem_(grade)" in sim_data.columns:
-          sim_data["curricular_units_1st_sem_(grade)"] = sim_grade
-    else:
-      with sim_col1:
-        sim_clicks = st.slider(
-            "Simulate Early VLE Interactions (Clicks):",
-            0,
-            3000,
-            int(get_raw_col("early_vle_clicks", 100, student_raw)),
-            50,
-        )
-        if "early_vle_clicks" in sim_data.columns:
-          sim_data["early_vle_clicks"] = sim_clicks
-
-      with sim_col2:
-        sim_score = st.slider(
-            "Simulate Early Assessment Avg Score (0-100):",
-            0.0,
-            100.0,
-            float(get_raw_col("early_avg_score", 50.0, student_raw)),
-            1.0,
-        )
-        if "early_avg_score" in sim_data.columns:
-          sim_data["early_avg_score"] = sim_score
-
-    sim_prob = float(model.predict_proba(sim_data)[0][1])
-    prob_diff = sim_prob - prob_risk
-    sim_tier, _ = get_risk_tier(sim_prob, risk_threshold)
-
-    st.markdown("""<div class="counterfactual-box">""", unsafe_allow_html=True)
-    res_col1, res_col2, res_col3 = st.columns(3)
-    with res_col1:
-      st.metric("Original Predicted Risk", f"{prob_risk * 100:.1f}%")
-    with res_col2:
-      st.metric(
-          "Simulated Risk Level",
-          f"{sim_prob * 100:.1f}%",
-          f"{prob_diff * 100:+.1f}% Impact",
-          delta_color="inverse",
-      )
-    with res_col3:
-      st.metric("Simulated Risk Band", sim_tier)
-
-    if sim_tier != risk_category:
-      if sim_prob < prob_risk:
-        st.success(
-            "✅ **Successful Intervention Simulation:** Simulated actions"
-            f" downgrade risk tier from **{risk_category}** to"
-            f" **{sim_tier}**!"
-        )
-      else:
-        st.error(
-            "⚠️ **Increased Vulnerability:** Simulated changes escalate risk"
-            f" tier to **{sim_tier}**."
-        )
-    st.markdown("""</div>""", unsafe_allow_html=True)
 
 # Governance Footer
 st.markdown(
