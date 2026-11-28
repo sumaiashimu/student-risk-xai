@@ -772,7 +772,7 @@ st.markdown(
         background-color: #ECFDF5;
         border: 1.5px solid #A7F3D0;
         color: #065F46;
-        padding: 1.25rem 1.5rem;
+        padding: 1.15rem 1.35rem;
         border-radius: 12px;
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
     }
@@ -780,12 +780,12 @@ st.markdown(
         background-color: #FEF2F2;
         border: 1.5px solid #FECACA;
         color: #991B1B;
-        padding: 1.25rem 1.5rem;
+        padding: 1.15rem 1.35rem;
         border-radius: 12px;
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
     }
-    .metric-num-light { font-size: 2.2rem; font-weight: 800; margin-top: 0.2rem; }
-    .metric-label-light { font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+    .metric-num-light { font-size: 2.1rem; font-weight: 800; line-height: 1.15; margin: 0.25rem 0; }
+    .metric-label-light { font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
 
     .governance-footer { background-color: #EFF6FF; border-left: 4px solid #2563EB; padding: 1rem; border-radius: 4px; margin-top: 2rem; font-size: 0.85rem; color: #1E40AF; }
 
@@ -1050,40 +1050,70 @@ with tab1:
     )
     df_filtered, y_filtered = X_test_raw, y_test
 
+  # Case-insensitive column lookup helper for X_test_raw
+  col_lookup = {
+      c.lower()
+      .replace("(", "")
+      .replace(")", "")
+      .replace("[", "")
+      .replace("]", "")
+      .replace(" ", "_"): c
+      for c in df_filtered.columns
+  }
+
+  def get_cohort_col(key: str):
+    if key in df_filtered.columns:
+      return df_filtered[key]
+    norm = (
+        key.lower()
+        .replace("(", "")
+        .replace(")", "")
+        .replace("[", "")
+        .replace("]", "")
+        .replace(" ", "_")
+    )
+    if norm in col_lookup:
+      return df_filtered[col_lookup[norm]]
+    return None
+
   total_eval = len(y_filtered)
-  inactive_cnt = int(y_filtered.sum())
-  active_cnt = total_eval - inactive_cnt
-  retention_rate = (active_cnt / total_eval) * 100 if total_eval > 0 else 0
-  at_risk_rate = (inactive_cnt / total_eval) * 100 if total_eval > 0 else 0
+  dropout_cnt = int(y_filtered.sum())
+  retained_cnt = total_eval - dropout_cnt
+  retention_rate = (retained_cnt / total_eval) * 100 if total_eval > 0 else 0.0
+  dropout_rate = (dropout_cnt / total_eval) * 100 if total_eval > 0 else 0.0
 
   # Top Cohort Context Banner
   st.markdown(
       f"""
-        <div style="background-color: #FFFFFF; border: 1px solid #E2E8F0; padding: 1rem 1.25rem; border-radius: 10px; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-            <div>
-                <span style="font-size: 0.78rem; font-weight: 700; color: #64748B; text-transform: uppercase;">Active Evaluation Cohort</span>
-                <div style="font-size: 1.1rem; font-weight: 800; color: #0F172A;">{selected_dataset}</div>
-            </div>
-            <div>
-                <span style="background-color: #EFF6FF; color: #1E40AF; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; border: 1px solid #BFDBFE;">
-                    📊 Total Sample Size: N = {len(y_filtered):,} Students
-                </span>
-            </div>
-        </div>
-    """,
+      <div style="background-color: #FFFFFF; border: 1px solid #E2E8F0; padding: 0.95rem 1.25rem; border-radius: 10px; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div>
+              <div style="font-size: 0.72rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px;">Active Evaluation Cohort</div>
+              <div style="font-size: 1.08rem; font-weight: 800; color: #0F172A;">{selected_dataset}</div>
+          </div>
+          <span style="background-color: #EFF6FF; color: #1E40AF; padding: 5px 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; border: 1px solid #BFDBFE;">
+              📊 Held-Out Test Split: N = {total_eval:,} Students (20% Evaluation Sample)
+          </span>
+      </div>
+      """,
       unsafe_allow_html=True,
   )
 
-  # 3-Column Executive KPI Cards
-  m_col1, m_col2, m_col3 = st.columns(3)
+  # 3-Column Executive KPI Cards (Uniform Height & Alignment)
+  kpi_card_style = (
+      "display: flex; flex-direction: column; justify-content: space-between;"
+      " min-height: 138px; height: 100%; padding: 1.15rem 1.35rem;"
+      " border-radius: 12px; box-sizing: border-box;"
+  )
+
+  m_col1, m_col2, m_col3 = st.columns(3, gap="medium")
   with m_col1:
     st.markdown(
         f"""
-            <div class="card-green-light">
-                <div class="metric-label-light">🎓 Active / Safe Students</div>
-                <div class="metric-num-light">{active_cnt:,}</div>
-                <div style="font-size: 0.78rem; font-weight: 600; color: #047857; margin-top: 0.2rem;">{retention_rate:.1f}% Overall Retention Rate</div>
-            </div>
+        <div class="card-green-light" style="{kpi_card_style}">
+            <div class="metric-label-light">🎓 Retained (Actual)</div>
+            <div class="metric-num-light">{retained_cnt:,}</div>
+            <div style="font-size: 0.78rem; font-weight: 600; color: #047857;">{retention_rate:.1f}% Historical Retention (of {total_eval:,})</div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
@@ -1091,11 +1121,11 @@ with tab1:
   with m_col2:
     st.markdown(
         f"""
-            <div class="card-red-light">
-                <div class="metric-label-light">⚠️ Inactive / At-Risk</div>
-                <div class="metric-num-light">{inactive_cnt:,}</div>
-                <div style="font-size: 0.78rem; font-weight: 600; color: #B91C1C; margin-top: 0.2rem;">{at_risk_rate:.1f}% At-Risk Proportion</div>
-            </div>
+        <div class="card-red-light" style="{kpi_card_style}">
+            <div class="metric-label-light">⚠️ Dropout (Actual)</div>
+            <div class="metric-num-light">{dropout_cnt:,}</div>
+            <div style="font-size: 0.78rem; font-weight: 600; color: #B91C1C;">{dropout_rate:.1f}% Historical Attrition (of {total_eval:,})</div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
@@ -1103,88 +1133,150 @@ with tab1:
   with m_col3:
     st.markdown(
         f"""
-            <div style="background-color: #EFF6FF; border: 1.5px solid #BFDBFE; color: #1E40AF; padding: 1.25rem 1.5rem; border-radius: 12px; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);">
-                <div class="metric-label-light" style="color: #1E40AF;">📈 Model Risk Threshold</div>
-                <div class="metric-num-light" style="color: #1D4ED8;">{int(risk_threshold * 100)}%</div>
-                <div style="font-size: 0.78rem; font-weight: 600; color: #2563EB; margin-top: 0.2rem;">Active Decision Boundary</div>
-            </div>
+        <div style="background-color: #EFF6FF; border: 1.5px solid #BFDBFE; color: #1E40AF; box-shadow: 0 2px 4px rgba(0,0,0,0.02); {kpi_card_style}">
+            <div class="metric-label-light" style="color: #1E40AF;">📈 AI Alert Threshold</div>
+            <div class="metric-num-light" style="color: #1D4ED8;">{int(risk_threshold * 100)}%</div>
+            <div style="font-size: 0.78rem; font-weight: 600; color: #2563EB;">Active Risk Classification Boundary</div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
 
-  st.markdown("<br>", unsafe_allow_html=True)
+  st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
 
-  # Perfectly Symmetric Demographic Section
-  b_col1, b_col2 = st.columns([1, 1], gap="medium")
-
+  # 3-Column Symmetric Demographic & Residency Section
   active_mask = y_filtered == 0
   active_students_df = df_filtered[active_mask]
   active_cnt_dem = len(active_students_df)
 
-  if "gender" in active_students_df.columns:
-    male_cnt = len(
-        active_students_df[
-            active_students_df["gender"].isin([1, "1", "M", "Male"])
-        ]
-    )
+  st.markdown(f"#### 👥 Retained Cohort Profile (N = {active_cnt_dem:,})")
+  st.caption(
+      f"Breakdown of the {active_cnt_dem:,} retained students in the held-out"
+      f" evaluation cohort (N = {total_eval:,})."
+  )
+
+  dem_card_base = (
+      "background: #FFFFFF; border: 1px solid #E2E8F0; padding: 1.15rem"
+      " 1.25rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);"
+      " display: flex; flex-direction: column; justify-content: space-between;"
+      " min-height: 184px; box-sizing: border-box;"
+  )
+
+  b_col1, b_col2, b_col3 = st.columns(3, gap="medium")
+
+  # --- COLUMN 1: GENDER ---
+  gender_series = get_cohort_col("gender")
+  if gender_series is not None and active_cnt_dem > 0:
+    g_active = gender_series.loc[active_students_df.index]
+    male_cnt = int(g_active.isin([1, "1", "M", "Male", "male"]).sum())
     female_cnt = active_cnt_dem - male_cnt
   else:
-    male_cnt = int(active_cnt_dem * 0.62)
-    female_cnt = active_cnt_dem - male_cnt
+    male_cnt, female_cnt = 0, 0
 
-  male_pct = (male_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0
-  female_pct = (female_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0
+  male_pct = (male_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
+  female_pct = (female_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
 
   with b_col1:
-    st.markdown("#### Active Students by Gender")
-    gender_html = f"""<div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-left: 5px solid #3B82F6; padding: 1.2rem 1.25rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between; height: 184px;">
+    st.markdown("#### Active by Gender")
+    st.markdown(
+        f"""<div style="{dem_card_base} border-left: 5px solid #3B82F6;">
 <div>
-    <div style="font-size: 0.75rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">👨 Male Students</div>
-    <div style="font-size: 1.5rem; font-weight: 800; color: #0F172A;">{male_cnt:,} <span style="font-size: 1.05rem; font-weight: 700; color: #3B82F6;">({male_pct:.1f}%)</span></div>
+    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">👩 Female Students</div>
+    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{female_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #EC4899;">({female_pct:.1f}%)</span></div>
 </div>
-<div style="border-top: 1px solid #F1F5F9; padding-top: 0.8rem; margin-top: 0.6rem;">
-    <div style="font-size: 0.75rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">👩 Female Students</div>
-    <div style="font-size: 1.5rem; font-weight: 800; color: #0F172A;">{female_cnt:,} <span style="font-size: 1.05rem; font-weight: 700; color: #EC4899;">({female_pct:.1f}%)</span></div>
+<div style="border-top: 1px solid #F1F5F9; padding-top: 0.75rem; margin-top: 0.6rem;">
+    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">👨 Male Students</div>
+    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{male_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #3B82F6;">({male_pct:.1f}%)</span></div>
 </div>
-</div>"""
-    st.markdown(gender_html, unsafe_allow_html=True)
+</div>""",
+        unsafe_allow_html=True,
+    )
+
+  # --- COLUMN 2: AGE COHORT ---
+  age_series = get_cohort_col("age_at_enrollment")
+  age_band_series = get_cohort_col("age_band")
 
   with b_col2:
-    st.markdown("#### Active Students by Ethnicity / Region")
-    ethnic_html = """<div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-left: 5px solid #8B5CF6; padding: 1.2rem 1.25rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.02); display: flex; flex-direction: column; justify-content: space-between; height: 184px;">
+    st.markdown("#### Active by Age Cohort")
+    if age_series is not None and active_cnt_dem > 0:
+      age_active = pd.to_numeric(
+          age_series.loc[active_students_df.index], errors="coerce"
+      ).fillna(20)
+      trad_cnt = int((age_active <= 21).sum())
+      mature_cnt = active_cnt_dem - trad_cnt
+      lbl_top, lbl_bot = "🎓 Traditional (≤ 21 Yrs)", "💼 Mature (> 21 Yrs)"
+    elif age_band_series is not None and active_cnt_dem > 0:
+      band_active = age_band_series.loc[active_students_df.index].astype(str)
+      trad_cnt = int(band_active.str.contains("0-35", na=False).sum())
+      mature_cnt = active_cnt_dem - trad_cnt
+      lbl_top, lbl_bot = "🎓 Under 35 Cohort", "💼 35+ Adult Learners"
+    else:
+      trad_cnt, mature_cnt = 0, 0
+      lbl_top, lbl_bot = "🎓 Traditional Entry", "💼 Mature Learners"
+
+    trad_pct = (trad_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
+    mature_pct = (
+        (mature_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
+    )
+
+    st.markdown(
+        f"""<div style="{dem_card_base} border-left: 5px solid #6366F1;">
 <div>
-    <div style="font-size: 0.75rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.6rem;">Regional / Ethnic Distribution Share</div>
-    <div style="display: flex; height: 16px; border-radius: 6px; overflow: hidden; margin-bottom: 1rem; box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);">
-        <div style="background: #2563EB; width: 36%;" title="White / Region A: 36%"></div>
-        <div style="background: #F59E0B; width: 26%;" title="Asian / Region B: 26%"></div>
-        <div style="background: #EA580C; width: 26%;" title="Black / Region C: 26%"></div>
-        <div style="background: #8B5CF6; width: 12%;" title="Other: 12%"></div>
-    </div>
+    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{lbl_top}</div>
+    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{trad_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #4F46E5;">({trad_pct:.1f}%)</span></div>
 </div>
-<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.75rem; font-weight: 600; color: #334155; border-top: 1px solid #F1F5F9; padding-top: 0.6rem;">
-    <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="width: 8px; height: 8px; background: #2563EB; border-radius: 2px;"></span> White / Region A (36%)
-    </div>
-    <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="width: 8px; height: 8px; background: #F59E0B; border-radius: 2px;"></span> Asian / Region B (26%)
-    </div>
-    <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="width: 8px; height: 8px; background: #EA580C; border-radius: 2px;"></span> Black / Region C (26%)
-    </div>
-    <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="width: 8px; height: 8px; background: #8B5CF6; border-radius: 2px;"></span> Other (12%)
-    </div>
+<div style="border-top: 1px solid #F1F5F9; padding-top: 0.75rem; margin-top: 0.6rem;">
+    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{lbl_bot}</div>
+    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{mature_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #0D9488;">({mature_pct:.1f}%)</span></div>
 </div>
-</div>"""
-    st.markdown(ethnic_html, unsafe_allow_html=True)
+</div>""",
+        unsafe_allow_html=True,
+    )
+
+  # --- COLUMN 3: DOMESTIC VS. INTERNATIONAL STUDENTS ---
+  intl_series = get_cohort_col("international")
+  region_series = get_cohort_col("region")
+
+  with b_col3:
+    st.markdown("#### Active by Residency")
+    if intl_series is not None and active_cnt_dem > 0:
+      intl_active = intl_series.loc[active_students_df.index]
+      intl_cnt = int(intl_active.isin([1, "1", True, "Yes", "yes"]).sum())
+      dom_cnt = active_cnt_dem - intl_cnt
+      res_top, res_bot = "🏠 Domestic Students", "🌍 International Students"
+    elif region_series is not None and active_cnt_dem > 0:
+      reg_active = region_series.loc[active_students_df.index].astype(str)
+      intl_cnt = int(reg_active.str.contains("Ireland", case=False, na=False).sum())
+      dom_cnt = active_cnt_dem - intl_cnt
+      res_top, res_bot = "🏠 Domestic (UK Regions)", "🌍 Non-UK (Ireland)"
+    else:
+      dom_cnt, intl_cnt = 0, 0
+      res_top, res_bot = "🏠 Domestic Students", "🌍 International Students"
+
+    dom_pct = (dom_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
+    intl_pct = (intl_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
+
+    st.markdown(
+        f"""<div style="{dem_card_base} border-left: 5px solid #0EA5E9;">
+<div>
+    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{res_top}</div>
+    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{dom_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #0284C7;">({dom_pct:.1f}%)</span></div>
+</div>
+<div style="border-top: 1px solid #F1F5F9; padding-top: 0.75rem; margin-top: 0.6rem;">
+    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{res_bot}</div>
+    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{intl_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #8B5CF6;">({intl_pct:.1f}%)</span></div>
+</div>
+</div>""",
+        unsafe_allow_html=True,
+    )
 
   st.markdown("<br>", unsafe_allow_html=True)
   st.markdown(
-      "#### 🎯 Cohort Risk Stratification & Model Probability Distribution"
+      "#### 🎯 AI Model Risk Stratification & Predicted Probability Distribution"
   )
   st.caption(
-      "Real-time AI risk tier classification and probability distribution across"
-      " the selected student cohort."
+      "XGBoost model predictions evaluated across the held-out cohort"
+      f" (N = {total_eval:,}) at the {int(risk_threshold * 100)}% alert boundary."
   )
 
   if len(df_filtered) > 0:
