@@ -41,6 +41,7 @@ def clean_pdf_text(text: str) -> str:
       .replace("📚", "")
       .replace("💳", "")
       .replace("🧪", "")
+      .replace("✨", "")
   )
   return text.encode("latin-1", "replace").decode("latin-1")
 
@@ -169,7 +170,7 @@ def generate_student_pdf_report(
   pdf.ln(2.5)
   pdf.set_font("Helvetica", "B", 10)
   pdf.set_text_color(15, 23, 42)
-  pdf.cell(0, 5.5, "Counterfactual 'What-If' Simulation Summary", ln=True)
+  pdf.cell(0, 5.5, "Advising 'What-If' Simulation Summary", ln=True)
 
   pdf.set_fill_color(248, 250, 252)
   pdf.set_draw_color(203, 213, 225)
@@ -199,7 +200,7 @@ def generate_student_pdf_report(
     pdf.cell(
         190,
         4.8,
-        " No active counterfactual scenario overrides recorded (Baseline profile evaluated).",
+        " No active scenario overrides recorded (Baseline profile evaluated).",
         border=1,
         fill=True,
         ln=True,
@@ -550,53 +551,52 @@ def build_counterfactual_model_input(
     features: list,
 ) -> pd.DataFrame:
   """
-  Applies simulated raw-scale feature changes cleanly and transforms into the
-  exact feature space expected by the trained XGBoost model.
+  Applies simulated raw-scale feature changes while preserving baseline feature
+  alignment in the preprocessed model input space.
   """
   sim_model_df = base_model_row.copy()
 
-  if scaler is not None and hasattr(scaler, "transform"):
-    try:
-      if hasattr(scaler, "feature_names_in_"):
-        scaler_cols = list(scaler.feature_names_in_)
-        raw_for_scaler = pd.DataFrame(
-            [
-                {
-                    col: (
-                        overrides_raw[col]
-                        if col in overrides_raw
-                        else (
-                            base_raw_row[col]
-                            if col in base_raw_row.index
-                            else 0.0
-                        )
-                    )
-                    for col in scaler_cols
-                }
-            ],
-            columns=scaler_cols,
-        )
-        for col in scaler_cols:
-          raw_for_scaler[col] = pd.to_numeric(
-              raw_for_scaler[col], errors="coerce"
-          ).fillna(0.0)
+  changed_overrides = {}
+  for col, new_val in overrides_raw.items():
+    if col in base_raw_row.index:
+      base_val = base_raw_row[col]
+      try:
+        if abs(float(new_val) - float(base_val)) > 1e-6:
+          changed_overrides[col] = new_val
+      except (ValueError, TypeError):
+        if str(new_val) != str(base_val):
+          changed_overrides[col] = new_val
+    elif col in sim_model_df.columns:
+      changed_overrides[col] = new_val
 
-        scaled_vals = scaler.transform(raw_for_scaler)[0]
-        for col, scaled_v in zip(scaler_cols, scaled_vals):
-          if col in sim_model_df.columns:
-            sim_model_df[col] = scaled_v
-      else:
-        for col, val in overrides_raw.items():
-          if col in sim_model_df.columns:
-            sim_model_df[col] = val
-    except Exception:
-      for col, val in overrides_raw.items():
-        if col in sim_model_df.columns:
-          sim_model_df[col] = val
+  if not changed_overrides:
+    return sim_model_df[features]
+
+  if (
+      scaler is not None
+      and hasattr(scaler, "transform")
+      and hasattr(scaler, "feature_names_in_")
+      and hasattr(scaler, "mean_")
+      and hasattr(scaler, "scale_")
+  ):
+    scaler_cols = list(scaler.feature_names_in_)
+    for col, new_val in changed_overrides.items():
+      if col in scaler_cols and col in sim_model_df.columns:
+        idx = scaler_cols.index(col)
+        scale_val = scaler.scale_[idx]
+        mean_val = scaler.mean_[idx]
+        if scale_val != 0:
+          sim_model_df[col] = (float(new_val) - float(mean_val)) / float(
+              scale_val
+          )
+        else:
+          sim_model_df[col] = 0.0
+      elif col in sim_model_df.columns:
+        sim_model_df[col] = new_val
   else:
-    for col, val in overrides_raw.items():
+    for col, new_val in changed_overrides.items():
       if col in sim_model_df.columns:
-        sim_model_df[col] = val
+        sim_model_df[col] = new_val
 
   return sim_model_df[features]
 
@@ -606,7 +606,7 @@ def compute_shap_delta_df(
     base_model_row: pd.DataFrame,
     sim_model_row: pd.DataFrame,
     features: list,
-    top_n: int = 6,
+    top_n: int = 5,
 ) -> pd.DataFrame:
   """Computes baseline vs. simulated SHAP contributions and delta per feature."""
   base_sv = explainer.shap_values(base_model_row)
@@ -789,83 +789,96 @@ st.markdown(
 
     .governance-footer { background-color: #EFF6FF; border-left: 4px solid #2563EB; padding: 1rem; border-radius: 4px; margin-top: 2rem; font-size: 0.85rem; color: #1E40AF; }
 
-    /* Executive What-If Simulator Styling */
-    .cf-header-strip {
-        background: #F8FAFC;
+    /* Modern What-If Simulator Cards */
+    .sim-panel {
+        background: #FFFFFF;
         border: 1px solid #E2E8F0;
-        border-radius: 10px;
-        padding: 0.75rem 1rem;
-        margin-bottom: 0.9rem;
+        border-radius: 14px;
+        padding: 1.25rem 1.4rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        margin-bottom: 1rem;
+    }
+    .sim-panel-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
         gap: 8px;
+        margin-bottom: 1rem;
+        padding-bottom: 0.65rem;
+        border-bottom: 1px solid #F1F5F9;
     }
-    .cf-mod-badge-active {
-        font-size: 0.72rem;
-        font-weight: 700;
-        color: #1D4ED8;
-        background: #DBEAFE;
-        border: 1px solid #93C5FD;
-        padding: 3px 10px;
-        border-radius: 999px;
-    }
-    .cf-mod-badge-idle {
-        font-size: 0.72rem;
-        font-weight: 700;
-        color: #475569;
-        background: #F1F5F9;
-        border: 1px solid #E2E8F0;
-        padding: 3px 10px;
-        border-radius: 999px;
-    }
-    .cf-section-label {
-        font-size: 0.76rem;
+    .sim-step-title {
+        font-size: 0.78rem;
         font-weight: 800;
-        color: #0F172A;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-bottom: 0.55rem;
+        color: #334155;
     }
-    .cf-band-card {
-        padding: 0.8rem 1rem;
-        border-radius: 10px;
-        line-height: 1.35;
-        height: 100%;
+    .sim-pill-neutral {
+        background: #F1F5F9;
+        color: #475569;
+        border: 1px solid #E2E8F0;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 999px;
     }
-    .cf-bar-wrap {
+    .sim-pill-active {
+        background: #EEF2FF;
+        color: #3730A3;
+        border: 1px solid #C7D2FE;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 999px;
+    }
+    .sim-lever-card {
         background: #F8FAFC;
         border: 1px solid #E2E8F0;
-        border-radius: 10px;
-        padding: 0.85rem 1rem;
-        margin-top: 0.85rem;
+        border-radius: 12px;
+        padding: 1rem 1.1rem;
+        height: 100%;
     }
-    .cf-bar-track {
+    .sim-score-box {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 1rem 1.15rem;
+    }
+    .sim-tier-pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        margin-top: 0.35rem;
+    }
+    .sim-meter-track {
         position: relative;
         height: 10px;
         background: #E2E8F0;
         border-radius: 999px;
-        overflow: visible;
-        margin: 0.45rem 0 0.35rem 0;
+        margin: 0.55rem 0 0.25rem 0;
     }
-    .cf-bar-fill-base {
+    .sim-meter-base {
         position: absolute;
         top: 0;
         left: 0;
         height: 10px;
         border-radius: 999px;
-        background: #64748B;
+        background: #94A3B8;
         opacity: 0.45;
     }
-    .cf-bar-fill-sim {
+    .sim-meter-sim {
         position: absolute;
         top: 0;
         left: 0;
         height: 10px;
         border-radius: 999px;
+        transition: width 0.2s ease;
     }
-    .cf-thresh-marker {
+    .sim-meter-thresh {
         position: absolute;
         top: -4px;
         width: 2px;
@@ -873,14 +886,14 @@ st.markdown(
         background: #0F172A;
         z-index: 3;
     }
-    .cf-note-box {
-        background-color: #F8FAFC;
+    .sim-insight-banner {
+        background: #F8FAFC;
         border: 1px solid #E2E8F0;
-        border-left: 4px solid #2563EB;
-        border-radius: 8px;
+        border-left: 4px solid #3B82F6;
+        border-radius: 10px;
         padding: 0.85rem 1rem;
-        font-size: 0.82rem;
-        color: #334155;
+        font-size: 0.84rem;
+        color: #1E293B;
         margin-top: 0.85rem;
     }
     </style>
@@ -1082,341 +1095,556 @@ with tab1:
   retention_rate = (retained_cnt / total_eval) * 100 if total_eval > 0 else 0.0
   dropout_rate = (dropout_cnt / total_eval) * 100 if total_eval > 0 else 0.0
 
-  # Top Cohort Context Banner
+  # ---------------------------------------------------------
+  # OVERVIEW HEADER, KPI ROW & DROPOUT-BY-GROUP ANALYSIS (REDESIGNED)
+  # ---------------------------------------------------------
   st.markdown(
-      f"""
-      <div style="background-color: #FFFFFF; border: 1px solid #E2E8F0; padding: 0.95rem 1.25rem; border-radius: 10px; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-          <div>
-              <div style="font-size: 0.72rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px;">Active Evaluation Cohort</div>
-              <div style="font-size: 1.08rem; font-weight: 800; color: #0F172A;">{selected_dataset}</div>
-          </div>
-          <span style="background-color: #EFF6FF; color: #1E40AF; padding: 5px 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; border: 1px solid #BFDBFE;">
-              📊 Held-Out Test Split: N = {total_eval:,} Students (20% Evaluation Sample)
-          </span>
-      </div>
+      """
+      <style>
+      .ov-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:1rem 1.3rem; margin-bottom:1rem; box-shadow:0 1px 3px rgba(15,23,42,0.04); }
+      .ov-eyebrow { font-size:0.72rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase; color:#64748B; }
+      .ov-title { font-size:1.15rem; font-weight:800; color:#0F172A; margin-top:2px; }
+      .ov-chips { display:flex; gap:8px; flex-wrap:wrap; }
+      .ov-chip-info { background:#EFF6FF; color:#1E40AF; border:1px solid #BFDBFE; font-size:0.74rem; font-weight:700; padding:4px 12px; border-radius:999px; white-space:nowrap; }
+      .ov-kpi { background:#FFFFFF; border:1px solid #E2E8F0; border-top:4px solid var(--accent, #64748B); border-radius:12px; padding:1rem 1.2rem; min-height:134px; box-sizing:border-box; box-shadow:0 1px 3px rgba(15,23,42,0.04); }
+      .ov-kpi-label { font-size:0.73rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#64748B; }
+      .ov-kpi-value { font-size:2.1rem; font-weight:800; line-height:1.15; color:#0F172A; margin:0.3rem 0 0.2rem 0; }
+      .ov-kpi-sub { font-size:0.8rem; color:#475569; font-weight:500; line-height:1.35; }
+      .ov-split { display:flex; height:14px; border-radius:999px; overflow:hidden; background:#E2E8F0; margin:1.1rem 0 0.4rem 0; }
+      .ov-split-ret { background:#10B981; }
+      .ov-split-drop { background:#EF4444; }
+      .ov-split-legend { display:flex; justify-content:space-between; font-size:0.76rem; color:#475569; font-weight:600; }
+      .ov-section { font-size:1.15rem; font-weight:800; color:#0F172A; margin:1.7rem 0 0.1rem 0; }
+      .ov-section-sub { font-size:0.86rem; color:#64748B; margin-bottom:0.85rem; }
+      .ov-seg { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:1rem 1.2rem; min-height:270px; box-sizing:border-box; box-shadow:0 1px 3px rgba(15,23,42,0.04); }
+      .ov-seg-title { font-size:0.74rem; font-weight:800; letter-spacing:0.07em; text-transform:uppercase; color:#334155; padding-bottom:0.6rem; border-bottom:1px solid #F1F5F9; }
+      .ov-seg-row { padding:0.8rem 0; }
+      .ov-seg-row + .ov-seg-row { border-top:1px solid #F1F5F9; }
+      .ov-seg-top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+      .ov-seg-name { font-size:0.88rem; font-weight:600; color:#1E293B; }
+      .ov-seg-rate { font-size:1.45rem; font-weight:800; color:#0F172A; }
+      .ov-bar { position:relative; height:8px; background:#EEF2F7; border-radius:999px; margin:0.45rem 0 0.4rem 0; }
+      .ov-bar-fill { height:8px; border-radius:999px; }
+      .ov-bar-mark { position:absolute; top:-4px; width:2px; height:16px; background:#0F172A; }
+      .ov-seg-meta { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.76rem; color:#64748B; font-weight:500; }
+      .ov-chip { display:inline-block; font-size:0.72rem; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; }
+      .ov-chip-bad { background:#FEE2E2; color:#991B1B; }
+      .ov-chip-good { background:#DCFCE7; color:#166534; }
+      .ov-chip-flat { background:#F1F5F9; color:#475569; }
+      .ov-seg-foot { font-size:0.74rem; color:#94A3B8; padding-top:0.55rem; border-top:1px solid #F1F5F9; }
+      .ov-insight { background:#F8FAFC; border:1px solid #E2E8F0; border-left:4px solid #3B82F6; border-radius:10px; padding:0.8rem 1rem; font-size:0.86rem; color:#1E293B; margin-top:0.9rem; }
+      </style>
       """,
       unsafe_allow_html=True,
   )
 
-  # 3-Column Executive KPI Cards (Uniform Height & Alignment)
-  kpi_card_style = (
-      "display: flex; flex-direction: column; justify-content: space-between;"
-      " min-height: 138px; height: 100%; padding: 1.15rem 1.35rem;"
-      " border-radius: 12px; box-sizing: border-box;"
+  def _ov_html(markup: str) -> str:
+    """Collapses indented HTML so Markdown never renders it as a code block."""
+    return "".join(line.strip() for line in markup.strip().splitlines())
+
+  # Model-flagged students (same cohort subset the risk charts below use)
+  _ov_idx = df_filtered.index
+  _ov_subset = (
+      X_test.loc[_ov_idx]
+      if (not _ov_idx.empty and _ov_idx.isin(X_test.index).all())
+      else X_test
+  )
+  _ov_probs = model.predict_proba(_ov_subset)[:, 1]
+  _ov_flagged = _ov_probs >= risk_threshold
+  flagged_cnt = int(_ov_flagged.sum())
+  flagged_pct = (flagged_cnt / len(_ov_probs) * 100) if len(_ov_probs) else 0.0
+  _ov_y = np.asarray(y_filtered) == 1
+  caught_cnt = (
+      int((_ov_flagged & _ov_y).sum()) if len(_ov_y) == len(_ov_probs) else None
   )
 
-  m_col1, m_col2, m_col3 = st.columns(3, gap="medium")
-  with m_col1:
-    st.markdown(
-        f"""
-        <div class="card-green-light" style="{kpi_card_style}">
-            <div class="metric-label-light">🎓 Retained (Actual)</div>
-            <div class="metric-num-light">{retained_cnt:,}</div>
-            <div style="font-size: 0.78rem; font-weight: 600; color: #047857;">{retention_rate:.1f}% Historical Retention (of {total_eval:,})</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-  with m_col2:
-    st.markdown(
-        f"""
-        <div class="card-red-light" style="{kpi_card_style}">
-            <div class="metric-label-light">⚠️ Dropout (Actual)</div>
-            <div class="metric-num-light">{dropout_cnt:,}</div>
-            <div style="font-size: 0.78rem; font-weight: 600; color: #B91C1C;">{dropout_rate:.1f}% Historical Attrition (of {total_eval:,})</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-  with m_col3:
-    st.markdown(
-        f"""
-        <div style="background-color: #EFF6FF; border: 1.5px solid #BFDBFE; color: #1E40AF; box-shadow: 0 2px 4px rgba(0,0,0,0.02); {kpi_card_style}">
-            <div class="metric-label-light" style="color: #1E40AF;">📈 AI Alert Threshold</div>
-            <div class="metric-num-light" style="color: #1D4ED8;">{int(risk_threshold * 100)}%</div>
-            <div style="font-size: 0.78rem; font-weight: 600; color: #2563EB;">Active Risk Classification Boundary</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-  st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
-
-  # 3-Column Symmetric Demographic & Residency Section
-  active_mask = y_filtered == 0
-  active_students_df = df_filtered[active_mask]
-  active_cnt_dem = len(active_students_df)
-
-  st.markdown(f"#### 👥 Retained Cohort Profile (N = {active_cnt_dem:,})")
-  st.caption(
-      f"Breakdown of the {active_cnt_dem:,} retained students in the held-out"
-      f" evaluation cohort (N = {total_eval:,})."
-  )
-
-  dem_card_base = (
-      "background: #FFFFFF; border: 1px solid #E2E8F0; padding: 1.15rem"
-      " 1.25rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);"
-      " display: flex; flex-direction: column; justify-content: space-between;"
-      " min-height: 184px; box-sizing: border-box;"
-  )
-
-  b_col1, b_col2, b_col3 = st.columns(3, gap="medium")
-
-  # --- COLUMN 1: GENDER ---
-  gender_series = get_cohort_col("gender")
-  if gender_series is not None and active_cnt_dem > 0:
-    g_active = gender_series.loc[active_students_df.index]
-    male_cnt = int(g_active.isin([1, "1", "M", "Male", "male"]).sum())
-    female_cnt = active_cnt_dem - male_cnt
-  else:
-    male_cnt, female_cnt = 0, 0
-
-  male_pct = (male_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
-  female_pct = (female_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
-
-  with b_col1:
-    st.markdown("#### Active by Gender")
-    st.markdown(
-        f"""<div style="{dem_card_base} border-left: 5px solid #3B82F6;">
-<div>
-    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">👩 Female Students</div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{female_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #EC4899;">({female_pct:.1f}%)</span></div>
-</div>
-<div style="border-top: 1px solid #F1F5F9; padding-top: 0.75rem; margin-top: 0.6rem;">
-    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">👨 Male Students</div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{male_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #3B82F6;">({male_pct:.1f}%)</span></div>
-</div>
-</div>""",
-        unsafe_allow_html=True,
-    )
-
-  # --- COLUMN 2: AGE COHORT ---
-  age_series = get_cohort_col("age_at_enrollment")
-  age_band_series = get_cohort_col("age_band")
-
-  with b_col2:
-    st.markdown("#### Active by Age Cohort")
-    if age_series is not None and active_cnt_dem > 0:
-      age_active = pd.to_numeric(
-          age_series.loc[active_students_df.index], errors="coerce"
-      ).fillna(20)
-      trad_cnt = int((age_active <= 21).sum())
-      mature_cnt = active_cnt_dem - trad_cnt
-      lbl_top, lbl_bot = "🎓 Traditional (≤ 21 Yrs)", "💼 Mature (> 21 Yrs)"
-    elif age_band_series is not None and active_cnt_dem > 0:
-      band_active = age_band_series.loc[active_students_df.index].astype(str)
-      trad_cnt = int(band_active.str.contains("0-35", na=False).sum())
-      mature_cnt = active_cnt_dem - trad_cnt
-      lbl_top, lbl_bot = "🎓 Under 35 Cohort", "💼 35+ Adult Learners"
-    else:
-      trad_cnt, mature_cnt = 0, 0
-      lbl_top, lbl_bot = "🎓 Traditional Entry", "💼 Mature Learners"
-
-    trad_pct = (trad_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
-    mature_pct = (
-        (mature_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
-    )
-
-    st.markdown(
-        f"""<div style="{dem_card_base} border-left: 5px solid #6366F1;">
-<div>
-    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{lbl_top}</div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{trad_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #4F46E5;">({trad_pct:.1f}%)</span></div>
-</div>
-<div style="border-top: 1px solid #F1F5F9; padding-top: 0.75rem; margin-top: 0.6rem;">
-    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{lbl_bot}</div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{mature_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #0D9488;">({mature_pct:.1f}%)</span></div>
-</div>
-</div>""",
-        unsafe_allow_html=True,
-    )
-
-  # --- COLUMN 3: DOMESTIC VS. INTERNATIONAL STUDENTS ---
-  intl_series = get_cohort_col("international")
-  region_series = get_cohort_col("region")
-
-  with b_col3:
-    st.markdown("#### Active by Residency")
-    if intl_series is not None and active_cnt_dem > 0:
-      intl_active = intl_series.loc[active_students_df.index]
-      intl_cnt = int(intl_active.isin([1, "1", True, "Yes", "yes"]).sum())
-      dom_cnt = active_cnt_dem - intl_cnt
-      res_top, res_bot = "🏠 Domestic Students", "🌍 International Students"
-    elif region_series is not None and active_cnt_dem > 0:
-      reg_active = region_series.loc[active_students_df.index].astype(str)
-      intl_cnt = int(reg_active.str.contains("Ireland", case=False, na=False).sum())
-      dom_cnt = active_cnt_dem - intl_cnt
-      res_top, res_bot = "🏠 Domestic (UK Regions)", "🌍 Non-UK (Ireland)"
-    else:
-      dom_cnt, intl_cnt = 0, 0
-      res_top, res_bot = "🏠 Domestic Students", "🌍 International Students"
-
-    dom_pct = (dom_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
-    intl_pct = (intl_cnt / active_cnt_dem) * 100 if active_cnt_dem > 0 else 0.0
-
-    st.markdown(
-        f"""<div style="{dem_card_base} border-left: 5px solid #0EA5E9;">
-<div>
-    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{res_top}</div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{dom_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #0284C7;">({dom_pct:.1f}%)</span></div>
-</div>
-<div style="border-top: 1px solid #F1F5F9; padding-top: 0.75rem; margin-top: 0.6rem;">
-    <div style="font-size: 0.74rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.2rem;">{res_bot}</div>
-    <div style="font-size: 1.45rem; font-weight: 800; color: #0F172A;">{intl_cnt:,} <span style="font-size: 1.0rem; font-weight: 700; color: #8B5CF6;">({intl_pct:.1f}%)</span></div>
-</div>
-</div>""",
-        unsafe_allow_html=True,
-    )
-
-  st.markdown("<br>", unsafe_allow_html=True)
+  # ---- Cohort header ----
   st.markdown(
-      "#### 🎯 AI Model Risk Stratification & Predicted Probability Distribution"
-  )
-  st.caption(
-      "XGBoost model predictions evaluated across the held-out cohort"
-      f" (N = {total_eval:,}) at the {int(risk_threshold * 100)}% alert boundary."
+      _ov_html(f"""
+      <div class="ov-head">
+          <div>
+              <div class="ov-eyebrow">Active evaluation cohort</div>
+              <div class="ov-title">{selected_dataset}</div>
+          </div>
+          <div class="ov-chips">
+              <span class="ov-chip-info">Held-out test split · N = {total_eval:,} students</span>
+              <span class="ov-chip-info">Alert threshold · {int(risk_threshold * 100)}%</span>
+          </div>
+      </div>
+      """),
+      unsafe_allow_html=True,
   )
 
-  if len(df_filtered) > 0:
-    filtered_indices = df_filtered.index
-    subset_X_test = (
-        X_test.loc[filtered_indices].copy()
-        if not filtered_indices.empty
-        and filtered_indices.isin(X_test.index).all()
-        else X_test.copy()
+  # ---- KPI row ----
+  def _ov_kpi(label, value, sub, accent):
+    return _ov_html(f"""
+        <div class="ov-kpi" style="--accent:{accent};">
+            <div class="ov-kpi-label">{label}</div>
+            <div class="ov-kpi-value">{value}</div>
+            <div class="ov-kpi-sub">{sub}</div>
+        </div>
+        """)
+
+  flagged_sub = f"{flagged_pct:.1f}% of students"
+  if caught_cnt is not None:
+    flagged_sub += f" · catches {caught_cnt:,} of {dropout_cnt:,} dropouts"
+
+  k1, k2, k3, k4 = st.columns(4, gap="medium")
+  with k1:
+    st.markdown(
+        _ov_kpi("Students evaluated", f"{total_eval:,}", "Held-out test students", "#64748B"),
+        unsafe_allow_html=True,
+    )
+  with k2:
+    st.markdown(
+        _ov_kpi("Retained", f"{retained_cnt:,}", f"{retention_rate:.1f}% of students", "#10B981"),
+        unsafe_allow_html=True,
+    )
+  with k3:
+    st.markdown(
+        _ov_kpi("Dropped out", f"{dropout_cnt:,}", f"{dropout_rate:.1f}% of students", "#EF4444"),
+        unsafe_allow_html=True,
+    )
+  with k4:
+    st.markdown(
+        _ov_kpi(
+            f"Flagged high-risk (≥ {int(risk_threshold * 100)}%)",
+            f"{flagged_cnt:,}",
+            flagged_sub,
+            "#3B82F6",
+        ),
+        unsafe_allow_html=True,
     )
 
-    cohort_probs = model.predict_proba(subset_X_test)[:, 1]
+  # ---- Retained vs dropout split bar ----
+  st.markdown(
+      _ov_html(f"""
+      <div class="ov-split">
+          <div class="ov-split-ret" style="width:{retention_rate:.1f}%;"></div>
+          <div class="ov-split-drop" style="width:{dropout_rate:.1f}%;"></div>
+      </div>
+      <div class="ov-split-legend">
+          <span>Retained {retention_rate:.1f}%</span>
+          <span>Dropped out {dropout_rate:.1f}%</span>
+      </div>
+      """),
+      unsafe_allow_html=True,
+  )
 
-    tiers = []
-    for p in cohort_probs:
-      if p >= 0.70:
-        tiers.append("🚨 High Risk (Critical)")
-      elif p >= risk_threshold:
-        tiers.append("⚠️ Moderate Risk (Watchlist)")
+  # ---- Who is dropping out? (dropout rate within each group) ----
+  st.markdown(
+      _ov_html("""
+      <div class="ov-section">Who is dropping out?</div>
+      <div class="ov-section-sub">Dropout rate within each group of the held-out cohort. The dark tick on each bar marks the overall rate.</div>
+      """),
+      unsafe_allow_html=True,
+  )
+
+  OV_MIN_N = 30  # groups smaller than this are flagged as unreliable
+  OV_SIG_PP = 3.0  # gap (percentage points) before a group is highlighted
+
+  def _ov_series(key):
+    s = get_cohort_col(key)
+    return None if s is None else s.reset_index(drop=True)
+
+  _ov_dimensions = []  # (title, [(label, mask), ...], unknown_count)
+
+  g_s = _ov_series("gender")
+  if g_s is not None:
+    known = g_s.notna().to_numpy()
+    male = g_s.isin([1, "1", "M", "Male", "male"]).to_numpy()
+    _ov_dimensions.append((
+        "Gender",
+        [("Female students", known & ~male), ("Male students", known & male)],
+        int((~known).sum()),
+    ))
+
+  a_s = _ov_series("age_at_enrollment")
+  b_s = _ov_series("age_band")
+  if a_s is not None:
+    a_num = pd.to_numeric(a_s, errors="coerce")
+    known = a_num.notna().to_numpy()
+    trad = (a_num <= 21).to_numpy()
+    _ov_dimensions.append((
+        "Age at enrollment",
+        [("Traditional (≤ 21 yrs)", known & trad), ("Mature (> 21 yrs)", known & ~trad)],
+        int((~known).sum()),
+    ))
+  elif b_s is not None:
+    known = b_s.notna().to_numpy()
+    under = b_s.astype(str).str.contains("0-35", na=False).to_numpy()
+    _ov_dimensions.append((
+        "Age band",
+        [("Under 35", known & under), ("35 and over", known & ~under)],
+        int((~known).sum()),
+    ))
+
+  i_s = _ov_series("international")
+  r_s = _ov_series("region")
+  if i_s is not None:
+    known = i_s.notna().to_numpy()
+    intl = i_s.isin([1, "1", True, "Yes", "yes"]).to_numpy()
+    _ov_dimensions.append((
+        "Residency",
+        [("Domestic students", known & ~intl), ("International students", known & intl)],
+        int((~known).sum()),
+    ))
+  elif r_s is not None:
+    known = r_s.notna().to_numpy()
+    irl = r_s.astype(str).str.contains("Ireland", case=False, na=False).to_numpy()
+    _ov_dimensions.append((
+        "Region",
+        [("Domestic (UK regions)", known & ~irl), ("Non-UK (Ireland)", known & irl)],
+        int((~known).sum()),
+    ))
+
+  if not _ov_dimensions or len(_ov_y) != len(df_filtered):
+    st.info(
+        "Group breakdowns are unavailable: the cohort data has no recognizable"
+        " gender, age or residency columns.",
+        icon="ℹ️",
+    )
+  else:
+    # Pre-compute every row so all bars can share one scale.
+    _ov_cards = []
+    _ov_all_rates = []
+    for title, groups, unknown_n in _ov_dimensions:
+      rows = []
+      for label, mask in groups:
+        n = int(mask.sum())
+        drops = int((mask & _ov_y).sum())
+        rate = (drops / n * 100) if n else None
+        rows.append({"label": label, "n": n, "drops": drops, "rate": rate})
+        if rate is not None:
+          _ov_all_rates.append(rate)
+      _ov_cards.append((title, rows, unknown_n))
+
+    scale_max = float(
+        min(100, max(40, int(np.ceil(max(_ov_all_rates + [dropout_rate]) / 10.0) * 10)))
+    )
+    overall_pos = dropout_rate / scale_max * 100
+
+    def _ov_segment_card(title, rows, unknown_n):
+      body = ""
+      for row in rows:
+        n, drops, rate = row["n"], row["drops"], row["rate"]
+        if rate is None:
+          body += _ov_html(f"""
+              <div class="ov-seg-row">
+                  <div class="ov-seg-top"><span class="ov-seg-name">{row['label']}</span><span class="ov-seg-rate">—</span></div>
+                  <div class="ov-seg-meta"><span>No students in this group</span></div>
+              </div>
+              """)
+          continue
+        diff = rate - dropout_rate
+        if n < OV_MIN_N:
+          fill, chip = "#CBD5E1", '<span class="ov-chip ov-chip-flat">small group</span>'
+        elif diff >= OV_SIG_PP:
+          fill = "#EF4444"
+          chip = f'<span class="ov-chip ov-chip-bad">▲ {diff:.1f} pp vs overall</span>'
+        elif diff <= -OV_SIG_PP:
+          fill = "#10B981"
+          chip = f'<span class="ov-chip ov-chip-good">▼ {abs(diff):.1f} pp vs overall</span>'
+        else:
+          fill, chip = "#64748B", '<span class="ov-chip ov-chip-flat">≈ overall</span>'
+        fill_w = min(100.0, rate / scale_max * 100)
+        body += _ov_html(f"""
+            <div class="ov-seg-row">
+                <div class="ov-seg-top"><span class="ov-seg-name">{row['label']}</span><span class="ov-seg-rate">{rate:.1f}%</span></div>
+                <div class="ov-bar">
+                    <div class="ov-bar-fill" style="width:{fill_w:.1f}%; background:{fill};"></div>
+                    <div class="ov-bar-mark" style="left:{overall_pos:.1f}%;"></div>
+                </div>
+                <div class="ov-seg-meta"><span>{drops:,} of {n:,} dropped out</span>{chip}</div>
+            </div>
+            """)
+      foot = (
+          f'<div class="ov-seg-foot">{unknown_n:,} students with no recorded value are excluded.</div>'
+          if unknown_n
+          else ""
+      )
+      return _ov_html(f'<div class="ov-seg"><div class="ov-seg-title">{title}</div>') + body + foot + "</div>"
+
+    seg_cols = st.columns(len(_ov_cards), gap="medium")
+    for col, (title, rows, unknown_n) in zip(seg_cols, _ov_cards):
+      with col:
+        st.markdown(_ov_segment_card(title, rows, unknown_n), unsafe_allow_html=True)
+
+    # One-line takeaway among groups large enough to compare
+    _ov_candidates = [
+        (row["rate"], row["label"], title)
+        for title, rows, _ in _ov_cards
+        for row in rows
+        if row["rate"] is not None and row["n"] >= OV_MIN_N
+    ]
+    if _ov_candidates:
+      top_rate, top_label, top_title = max(_ov_candidates)
+      gap = top_rate - dropout_rate
+      if gap >= OV_SIG_PP:
+        takeaway = (
+            f"Highest dropout rate: <b>{top_label}</b> at <b>{top_rate:.1f}%</b>"
+            f" ({gap:+.1f} pp vs the overall {dropout_rate:.1f}%)."
+        )
       else:
-        tiers.append("🟢 Low Risk (On Track)")
-
-    tier_df = pd.DataFrame({"Probability": cohort_probs, "Risk_Tier": tiers})
-
-    c_chart1, c_chart2 = st.columns(2)
-
-    with c_chart1:
+        takeaway = (
+            f"No group with at least {OV_MIN_N} students differs from the"
+            f" overall dropout rate ({dropout_rate:.1f}%) by more than"
+            f" {OV_SIG_PP:.0f} pp."
+        )
       st.markdown(
-          "<div style='font-size: 0.85rem; font-weight: 700; color:"
-          " #0F172A; text-align: center; margin-bottom: 0.2rem;'>Risk Tier"
-          " Population Breakdown</div>",
+          f'<div class="ov-insight">{takeaway}<br><span style="font-size:0.76rem; color:#64748B;">Descriptive comparison on the held-out sample; it does not show that a group characteristic causes dropout.</span></div>',
           unsafe_allow_html=True,
       )
-      tier_counts = tier_df["Risk_Tier"].value_counts().reset_index()
-      tier_counts.columns = ["Risk_Tier", "Count"]
 
-      fig_donut = px.pie(
-          tier_counts,
-          names="Risk_Tier",
-          values="Count",
-          color="Risk_Tier",
-          color_discrete_map={
-              "🟢 Low Risk (On Track)": "#10B981",
-              "⚠️ Moderate Risk (Watchlist)": "#F59E0B",
-              "🚨 High Risk (Critical)": "#EF4444",
-          },
-          hole=0.6,
+  # ---------------------------------------------------------
+  # RISK STRATIFICATION (REDESIGNED)
+  # tiers -> probability distribution + model performance -> priority list
+  # ---------------------------------------------------------
+  st.markdown(
+      """
+      <style>
+      .rs-tier-range { font-size:0.76rem; font-weight:700; color:#334155; margin-top:0.65rem; }
+      .rs-tier-action { font-size:0.76rem; color:#64748B; margin-top:0.15rem; line-height:1.35; }
+      .rs-note { font-size:0.76rem; color:#64748B; margin-top:0.6rem; }
+      </style>
+      """,
+      unsafe_allow_html=True,
+  )
+
+  RS_CRITICAL_CUTOFF = 0.70  # single source of truth for the "High" tier
+
+  if len(_ov_probs) > 0:
+    rs_probs = np.asarray(_ov_probs, dtype=float)
+    rs_n = len(rs_probs)
+    rs_aligned = len(_ov_y) == rs_n
+
+    # Tier boundaries: High starts at the critical cutoff, or at the alert
+    # threshold if the sidebar slider is set higher, so tiers and counts
+    # can never contradict each other.
+    rs_alert = float(risk_threshold)
+    rs_crit = max(RS_CRITICAL_CUTOFF, rs_alert)
+    rs_high = rs_probs >= rs_crit
+    rs_mod = (rs_probs >= rs_alert) & ~rs_high
+    rs_low = rs_probs < rs_alert
+
+    low_cnt, mod_cnt, high_cnt = int(rs_low.sum()), int(rs_mod.sum()), int(rs_high.sum())
+    low_pct, mod_pct, high_pct = (c / rs_n * 100 for c in (low_cnt, mod_cnt, high_cnt))
+    alert_txt = f"{rs_alert * 100:.0f}%"
+    crit_txt = f"{rs_crit * 100:.0f}%"
+
+    st.markdown(
+        _ov_html(f"""
+        <div class="ov-section">Risk stratification</div>
+        <div class="ov-section-sub">Model predictions across the held-out cohort (N = {total_eval:,}). Alert threshold {alert_txt} · critical cutoff {crit_txt}.</div>
+        """),
+        unsafe_allow_html=True,
+    )
+
+    # ---- Tier proportion bar ----
+    st.markdown(
+        _ov_html(f"""
+        <div class="ov-split" style="margin-top:0.2rem;">
+            <div style="width:{low_pct:.2f}%; background:#10B981;"></div>
+            <div style="width:{mod_pct:.2f}%; background:#F59E0B;"></div>
+            <div style="width:{high_pct:.2f}%; background:#EF4444;"></div>
+        </div>
+        <div class="ov-split-legend">
+            <span>Low {low_pct:.1f}%</span>
+            <span>Moderate {mod_pct:.1f}%</span>
+            <span>High {high_pct:.1f}%</span>
+        </div>
+        """),
+        unsafe_allow_html=True,
+    )
+
+    # ---- Tier cards ----
+    def _rs_tier_card(label, count, pct, range_txt, action, accent):
+      return _ov_html(f"""
+          <div class="ov-kpi" style="--accent:{accent}; min-height:178px;">
+              <div class="ov-kpi-label">{label}</div>
+              <div class="ov-kpi-value">{count:,}</div>
+              <div class="ov-kpi-sub">{pct:.1f}% of students</div>
+              <div class="rs-tier-range">{range_txt}</div>
+              <div class="rs-tier-action">Suggested handling: {action}</div>
+          </div>
+          """)
+
+    mod_range = (
+        f"{alert_txt} to under {crit_txt}"
+        if rs_crit > rs_alert
+        else "No moderate band at this threshold"
+    )
+    st.markdown("<div style='height:0.85rem;'></div>", unsafe_allow_html=True)
+    t1, t2, t3 = st.columns(3, gap="medium")
+    with t1:
+      st.markdown(
+          _rs_tier_card("Low risk · on track", low_cnt, low_pct,
+                        f"Below {alert_txt}", "routine monitoring", "#10B981"),
+          unsafe_allow_html=True,
       )
-      fig_donut.update_traces(
-          textinfo="percent",
-          textfont_size=12,
-          hovertemplate=(
-              "<b>%{label}</b><br>Count: %{value:,} students<br>Percentage:"
-              " %{percent}<extra></extra>"
-          ),
+    with t2:
+      st.markdown(
+          _rs_tier_card("Moderate risk · watchlist", mod_cnt, mod_pct,
+                        mod_range, "advisor check-in", "#F59E0B"),
+          unsafe_allow_html=True,
       )
-      fig_donut.update_layout(
-          margin=dict(t=20, b=20, l=10, r=10),
-          height=300,
+    with t3:
+      st.markdown(
+          _rs_tier_card("High risk · critical", high_cnt, high_pct,
+                        f"{crit_txt} and above", "priority outreach", "#EF4444"),
+          unsafe_allow_html=True,
+      )
+    st.markdown(
+        '<div class="rs-note">Suggested handling is a prompt for advisor'
+        " judgment, not an automated decision.</div>",
+        unsafe_allow_html=True,
+    )
+
+    # ---- Distribution + performance ----
+    st.markdown(
+        _ov_html("""
+        <div class="ov-section">Predicted probability distribution</div>
+        <div class="ov-section-sub">Each bar counts students by predicted dropout probability, colored by what actually happened. A well-separated model has red bars mostly to the right of the alert line.</div>
+        """),
+        unsafe_allow_html=True,
+    )
+
+    d_col, p_col = st.columns([1.6, 1], gap="large")
+
+    with d_col:
+      rs_bins = dict(start=0.0, end=1.0, size=0.05)
+      fig_hist = go.Figure()
+      if rs_aligned:
+        fig_hist.add_trace(go.Histogram(
+            x=rs_probs[~_ov_y], name="Retained", marker_color="#10B981", xbins=rs_bins,
+        ))
+        fig_hist.add_trace(go.Histogram(
+            x=rs_probs[_ov_y], name="Dropped out", marker_color="#EF4444", xbins=rs_bins,
+        ))
+      else:
+        fig_hist.add_trace(go.Histogram(
+            x=rs_probs, name="All students", marker_color="#64748B", xbins=rs_bins,
+        ))
+
+      fig_hist.add_shape(
+          type="line", x0=rs_alert, x1=rs_alert, y0=0, y1=1, yref="paper",
+          line=dict(color="#0F172A", width=2, dash="dash"),
+      )
+      fig_hist.add_annotation(
+          x=rs_alert, y=1, yref="paper", text=f"Alert {alert_txt}",
+          showarrow=False, xanchor="left", yanchor="bottom",
+          font=dict(size=11, color="#0F172A"),
+      )
+      if rs_crit > rs_alert:
+        fig_hist.add_shape(
+            type="line", x0=rs_crit, x1=rs_crit, y0=0, y1=1, yref="paper",
+            line=dict(color="#B91C1C", width=1.5, dash="dot"),
+        )
+        fig_hist.add_annotation(
+            x=rs_crit, y=1, yref="paper", text=f"Critical {crit_txt}",
+            showarrow=False, xanchor="left", yanchor="bottom",
+            font=dict(size=11, color="#B91C1C"),
+        )
+      fig_hist.update_layout(
+          barmode="stack",
+          bargap=0.05,
+          height=330,
+          margin=dict(l=10, r=10, t=30, b=10),
           paper_bgcolor="rgba(0,0,0,0)",
-          legend=dict(
-              orientation="h",
-              yanchor="bottom",
-              y=-0.25,
-              xanchor="center",
-              x=0.5,
-          ),
+          plot_bgcolor="rgba(0,0,0,0)",
+          legend=dict(orientation="h", yanchor="bottom", y=-0.32, xanchor="left", x=0),
+          xaxis=dict(title="Predicted dropout probability", tickformat=".0%",
+                     range=[0, 1], showgrid=False),
+          yaxis=dict(title="Students", gridcolor="#F1F5F9"),
+          font=dict(size=12, color="#334155"),
       )
-      st.plotly_chart(fig_donut, use_container_width=True)
+      st.plotly_chart(fig_hist, use_container_width=True, config={"displayModeBar": False})
 
-    with c_chart2:
+    with p_col:
+      flagged_n = int((rs_probs >= rs_alert).sum())
+      if rs_aligned and flagged_n > 0 and dropout_cnt > 0:
+        tp = int(((rs_probs >= rs_alert) & _ov_y).sum())
+        precision = tp / flagged_n * 100
+        recall = tp / dropout_cnt * 100
+        missed, false_alarms = dropout_cnt - tp, flagged_n - tp
+        prec_txt, rec_txt = f"{precision:.1f}%", f"{recall:.1f}%"
+        prec_w, rec_w = precision, recall
+        prec_meta = f"{tp:,} of {flagged_n:,} flagged students dropped out"
+        rec_meta = f"{tp:,} of {dropout_cnt:,} actual dropouts were flagged"
+        foot = f"Missed dropouts: <b>{missed:,}</b> · False alarms: <b>{false_alarms:,}</b>"
+      else:
+        prec_txt = rec_txt = "—"
+        prec_w = rec_w = 0.0
+        prec_meta = rec_meta = "Not available for this selection"
+        foot = "Not enough data to compute performance."
+
+      def _rs_metric_row(name, value_txt, width, meta):
+        return _ov_html(f"""
+            <div class="ov-seg-row">
+                <div class="ov-seg-top"><span class="ov-seg-name">{name}</span><span class="ov-seg-rate">{value_txt}</span></div>
+                <div class="ov-bar"><div class="ov-bar-fill" style="width:{width:.1f}%; background:#3B82F6;"></div></div>
+                <div class="ov-seg-meta"><span>{meta}</span></div>
+            </div>
+            """)
+
       st.markdown(
-          "<div style='font-size: 0.88rem; font-weight: 700; color:"
-          " #0F172A; text-align: center; margin-bottom: 0.75rem;'>Cohort"
-          " Actionable Summary</div>",
+          _ov_html(f'<div class="ov-seg" style="min-height:0;"><div class="ov-seg-title">Model performance at {alert_txt} threshold</div>')
+          + _rs_metric_row("Precision", prec_txt, prec_w, prec_meta)
+          + _rs_metric_row("Recall", rec_txt, rec_w, rec_meta)
+          + f'<div class="ov-seg-foot">{foot}</div></div>'
+          + '<div class="rs-note">Lowering the threshold catches more dropouts'
+          " (higher recall) at the cost of more false alarms (lower"
+          " precision).</div>",
           unsafe_allow_html=True,
       )
 
-      total_students = len(tier_df)
-      safe_count = len(tier_df[tier_df["Probability"] < risk_threshold])
-      risk_count = len(tier_df[tier_df["Probability"] >= risk_threshold])
+    # ---- Priority list ----
+    rs_order = np.argsort(-rs_probs, kind="stable")
+    rs_tier_lbl = np.select([rs_high, rs_mod], ["High", "Moderate"], default="Low")
+    rs_df = pd.DataFrame({
+        "Student #": np.asarray(_ov_subset.index)[rs_order],
+        "Predicted risk (%)": np.round(rs_probs[rs_order] * 100, 1),
+        "Tier": rs_tier_lbl[rs_order],
+        "Actual outcome": (
+            np.where(_ov_y[rs_order], "Dropped out", "Retained")
+            if rs_aligned
+            else "n/a"
+        ),
+    })
+    rs_flagged_df = rs_df[rs_probs[rs_order] >= rs_alert]
 
-      safe_pct = (safe_count / total_students) * 100 if total_students > 0 else 0
-      risk_pct = (risk_count / total_students) * 100 if total_students > 0 else 0
-
-      st.markdown(
-          f"""
-                <div style="
-                    background: #F0FDF4; 
-                    border: 1px solid #A7F3D0; 
-                    border-left: 5px solid #10B981;
-                    padding: 1rem 1.25rem; 
-                    border-radius: 10px; 
-                    margin-bottom: 0.85rem;
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-                ">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <div style="font-size: 0.75rem; font-weight: 700; color: #047857; text-transform: uppercase; letter-spacing: 0.5px;">🟢 Safe / On Track Cohort</div>
-                            <div style="font-size: 1.6rem; font-weight: 800; color: #065F46; margin-top: 0.15rem;">{safe_count:,} <span style="font-size: 1.1rem; font-weight: 700; color: #047857;">({safe_pct:.1f}%)</span></div>
-                        </div>
-                    </div>
-                    <div style="background: #D1FAE5; border-radius: 4px; height: 6px; width: 100%; margin-top: 0.75rem; overflow: hidden;">
-                        <div style="background: #10B981; height: 100%; width: {safe_pct}%; border-radius: 4px;"></div>
-                    </div>
-                </div>
-            """,
-          unsafe_allow_html=True,
+    st.markdown(
+        _ov_html("""
+        <div class="ov-section">Priority list</div>
+        <div class="ov-section-sub">Highest predicted risk in the held-out cohort. Student # matches the number used in Case Inspection.</div>
+        """),
+        unsafe_allow_html=True,
+    )
+    st.dataframe(
+        rs_df.head(10),
+        hide_index=True,
+        use_container_width=True,
+        column_config={
+            "Predicted risk (%)": st.column_config.ProgressColumn(
+                "Predicted risk", min_value=0.0, max_value=100.0, format="%.1f%%"
+            ),
+        },
+    )
+    l_col, r_col = st.columns([3, 1.4], gap="medium", vertical_alignment="center")
+    with l_col:
+      st.caption(
+          f"Showing the top {min(10, len(rs_df))} of {len(rs_flagged_df):,}"
+          f" students flagged at the {alert_txt} threshold."
       )
-
-      st.markdown(
-          f"""
-                <div style="
-                    background: #FEF2F2; 
-                    border: 1px solid #FECACA; 
-                    border-left: 5px solid #EF4444;
-                    padding: 1rem 1.25rem; 
-                    border-radius: 10px; 
-                    margin-bottom: 0.5rem;
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-                ">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <div style="font-size: 0.75rem; font-weight: 700; color: #B91C1C; text-transform: uppercase; letter-spacing: 0.5px;">🔴 At-Risk / Intervention Required</div>
-                            <div style="font-size: 1.6rem; font-weight: 800; color: #991B1B; margin-top: 0.15rem;">{risk_count:,} <span style="font-size: 1.1rem; font-weight: 700; color: #B91C1C;">({risk_pct:.1f}%)</span></div>
-                        </div>
-                    </div>
-                    <div style="background: #FEE2E2; border-radius: 4px; height: 6px; width: 100%; margin-top: 0.75rem; overflow: hidden;">
-                        <div style="background: #EF4444; height: 100%; width: {risk_pct}%; border-radius: 4px;"></div>
-                    </div>
-                </div>
-            """,
-          unsafe_allow_html=True,
-      )
-
-      st.markdown(
-          f"<div style='font-size: 0.75rem; color: #64748B; text-align: center;"
-          f" margin-top: 0.6rem;'>Threshold boundary dynamically set to"
-          f" <b>{int(risk_threshold*100)}%</b>.</div>",
-          unsafe_allow_html=True,
+    with r_col:
+      st.download_button(
+          "Download flagged students (CSV)",
+          data=rs_flagged_df.to_csv(index=False).encode("utf-8"),
+          file_name="flagged_students.csv",
+          mime="text/csv",
+          key="rs_flagged_csv",
+          use_container_width=True,
+          disabled=len(rs_flagged_df) == 0,
       )
 
 # ---------------------------------------------------------
@@ -2112,516 +2340,539 @@ with tab3:
     pdf_download_slot = st.empty()
 
   # ---------------------------------------------------------
-  # COUNTERFACTUAL SIMULATOR + SHAP DELTA + PDF INTEGRATION
+  # WHAT-IF SCENARIO SIMULATOR (REDESIGNED)
+  # Layout: header -> quick scenarios -> levers (left) | impact (right)
+  #         -> driver shifts (ΔSHAP)
+  # ---------------------------------------------------------
+  cf_pdf_payload = st.session_state.get(f"cf_pdf_payload_{student_idx}")
+
+  st.markdown(
+      """
+      <style>
+      .wi-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:0.35rem; }
+      .wi-title { font-size:1.2rem; font-weight:800; color:#0F172A; letter-spacing:-0.01em; }
+      .wi-sub { font-size:0.86rem; color:#64748B; margin-top:2px; }
+      .wi-pill { display:inline-block; background:#F1F5F9; color:#475569; border:1px solid #E2E8F0; font-size:0.74rem; font-weight:700; padding:4px 12px; border-radius:999px; white-space:nowrap; }
+      .wi-pill-on { background:#EFF6FF; color:#1D4ED8; border-color:#BFDBFE; }
+      .wi-label { font-size:0.72rem; font-weight:800; letter-spacing:0.07em; text-transform:uppercase; color:#64748B; margin:0.7rem 0 0.4rem 0; }
+      .wi-result { border:1px solid; border-radius:14px; padding:1.1rem 1.3rem; }
+      .wi-result-top { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+      .wi-result-cap { font-size:0.74rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; opacity:0.85; }
+      .wi-big { font-size:2.8rem; font-weight:800; line-height:1.05; margin:0.2rem 0 0.4rem 0; }
+      .wi-chip { display:inline-block; font-size:0.78rem; font-weight:700; padding:3px 10px; border-radius:999px; }
+      .wi-chip-good { background:#DCFCE7; color:#166534; }
+      .wi-chip-bad { background:#FEE2E2; color:#991B1B; }
+      .wi-chip-flat { background:#E2E8F0; color:#475569; }
+      .wi-tier { display:inline-block; font-size:0.8rem; font-weight:700; padding:4px 11px; border-radius:999px; background:rgba(255,255,255,0.75); border:1px solid currentColor; }
+      .wi-meter { position:relative; height:12px; background:rgba(15,23,42,0.08); border-radius:999px; margin:1.1rem 0 0.55rem 0; }
+      .wi-meter-base { position:absolute; top:0; left:0; height:12px; border-radius:999px; background:#94A3B8; opacity:0.5; }
+      .wi-meter-sim { position:absolute; top:0; left:0; height:12px; border-radius:999px; transition:width 0.25s ease; }
+      .wi-meter-th { position:absolute; top:-5px; width:2px; height:22px; background:#0F172A; }
+      .wi-legend { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:0.74rem; color:#475569; font-weight:600; }
+      .wi-insight { background:#F8FAFC; border:1px solid #E2E8F0; border-left:4px solid #3B82F6; border-radius:10px; padding:0.75rem 0.95rem; font-size:0.84rem; color:#1E293B; margin-top:0.8rem; }
+      </style>
+      """,
+      unsafe_allow_html=True,
+  )
+
+  def _wi_html(markup: str) -> str:
+    """Collapses indented HTML so Markdown never renders it as a code block."""
+    return "".join(line.strip() for line in markup.strip().splitlines())
+
+  is_xyz_cohort = "XYZ" in selected_dataset or "UCI" in selected_dataset
+  wi_token = f"{dataset_path}_{student_idx}"
+
+  def _wi_key(lever_id):
+    return f"wi_{lever_id}_{wi_token}"
+
+  # ---- Cohort-specific levers & quick scenarios (single shared UI below) ----
+  if is_xyz_cohort:
+    wi_base_tuition = bool(
+        get_raw_col("tuition_fees_up_to_date", 1, student_raw) in [1, "1", True]
+    )
+    wi_base_grade = round(
+        float(
+            np.clip(
+                float(
+                    get_raw_col(
+                        "curricular_units_1st_sem_(grade)", 10.0, student_raw
+                    )
+                ),
+                0.0,
+                20.0,
+            )
+        ),
+        2,
+    )
+    wi_intro = "tuition status and academic performance"
+    wi_levers = [
+        {
+            "id": "tuition",
+            "raw": "tuition_fees_up_to_date",
+            "hint": ["tuition"],
+            "kind": "toggle",
+            "label": "Tuition fees paid up to date",
+            "short": "Tuition",
+            "base": wi_base_tuition,
+            "fmt": lambda v: "Paid up to date" if v else "In arrears",
+            "dfmt": lambda v: "changed",
+            "cast": lambda v: int(bool(v)),
+            "help": "Turn on if tuition is fully paid. Off simulates outstanding arrears.",
+        },
+        {
+            "id": "grade",
+            "raw": "curricular_units_1st_sem_(grade)",
+            "hint": ["grade"],
+            "kind": "slider",
+            "label": "1st semester average grade (0–20)",
+            "short": "1st Sem Grade",
+            "base": wi_base_grade,
+            "min": 0.0,
+            "max": 20.0,
+            "step": 0.25,
+            "tol": 0.01,
+            "fmt": lambda v: f"{float(v):.2f}",
+            "dfmt": lambda v, b=wi_base_grade: f"{float(v) - b:+.2f} pts",
+            "cast": float,
+            "help": "Average grade across 1st semester modules, on the 0–20 scale.",
+        },
+    ]
+    wi_grade_up = round(min(20.0, wi_base_grade + 2.0), 2)
+    wi_presets = [
+        {
+            "label": "Tuition paid",
+            "help": "Mark tuition as paid up to date.",
+            "set": {"tuition": True},
+        },
+        {
+            "label": "Tuition unpaid",
+            "help": "Simulate outstanding fee arrears.",
+            "set": {"tuition": False},
+        },
+        {
+            "label": "Grade +2.0",
+            "help": "Raise the 1st semester grade by 2.0 points.",
+            "set": {"grade": wi_grade_up},
+        },
+        {
+            "label": "Combined support",
+            "help": "Tuition paid and grade +2.0 points.",
+            "set": {"tuition": True, "grade": wi_grade_up},
+        },
+    ]
+  else:
+    wi_base_clicks = int(
+        np.clip(int(get_raw_col("early_vle_clicks", 100, student_raw)), 0, 3000)
+    )
+    wi_base_score = round(
+        float(
+            np.clip(
+                float(get_raw_col("early_avg_score", 50.0, student_raw)),
+                0.0,
+                100.0,
+            )
+        ),
+        1,
+    )
+    wi_intro = "online engagement and early assessment performance"
+    wi_levers = [
+        {
+            "id": "clicks",
+            "raw": "early_vle_clicks",
+            "hint": ["vle", "click"],
+            "kind": "slider",
+            "label": "Early VLE interactions (clicks)",
+            "short": "VLE Clicks",
+            "base": wi_base_clicks,
+            "min": 0,
+            "max": 3000,
+            "step": 50,
+            "tol": 1,
+            "fmt": lambda v: f"{int(v):,}",
+            "dfmt": lambda v, b=wi_base_clicks: f"{int(v) - b:+,} clicks",
+            "cast": int,
+            "help": "Early interactions with the virtual learning environment.",
+        },
+        {
+            "id": "score",
+            "raw": "early_avg_score",
+            "hint": ["score"],
+            "kind": "slider",
+            "label": "Early assessment average score (0–100)",
+            "short": "Early Score",
+            "base": wi_base_score,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 1.0,
+            "tol": 0.1,
+            "fmt": lambda v: f"{float(v):.1f}",
+            "dfmt": lambda v, b=wi_base_score: f"{float(v) - b:+.1f} pts",
+            "cast": float,
+            "help": "Average score on early assessments, on the 0–100 scale.",
+        },
+    ]
+    wi_clicks_up = min(3000, wi_base_clicks + 250)
+    wi_score_up = round(min(100.0, wi_base_score + 10.0), 1)
+    wi_presets = [
+        {
+            "label": "VLE +250 clicks",
+            "help": "Add 250 early VLE interactions.",
+            "set": {"clicks": wi_clicks_up},
+        },
+        {
+            "label": "Score +10",
+            "help": "Raise the early assessment score by 10 points.",
+            "set": {"score": wi_score_up},
+        },
+        {
+            "label": "Combined support",
+            "help": "VLE +250 clicks and score +10 points.",
+            "set": {"clicks": wi_clicks_up, "score": wi_score_up},
+        },
+    ]
+
+  wi_by_id = {lv["id"]: lv for lv in wi_levers}
+  for _lv in wi_levers:
+    st.session_state.setdefault(_wi_key(_lv["id"]), _lv["base"])
+
+  def _wi_matches(lever, value, target):
+    if lever["kind"] == "toggle":
+      return bool(value) == bool(target)
+    return abs(float(value) - float(target)) < lever["tol"]
+
+  def _wi_apply(values):
+    for lever_id, target in values.items():
+      st.session_state[_wi_key(lever_id)] = target
+
+  def _wi_reset():
+    for lever in wi_levers:
+      st.session_state[_wi_key(lever["id"])] = lever["base"]
+
+  wi_current = {lv["id"]: st.session_state[_wi_key(lv["id"])] for lv in wi_levers}
+  wi_modified = any(
+      not _wi_matches(lv, wi_current[lv["id"]], lv["base"]) for lv in wi_levers
+  )
+
+  # ---- Prediction under the current lever settings ----
+  overrides_raw = {
+      lv["raw"]: lv["cast"](wi_current[lv["id"]]) for lv in wi_levers
+  }
+  changes_list = [
+      f"{lv['short']}: {lv['fmt'](lv['base'])} -> {lv['fmt'](wi_current[lv['id']])}"
+      for lv in wi_levers
+      if not _wi_matches(lv, wi_current[lv["id"]], lv["base"])
+  ]
+
+  def _wi_norm(name):
+    return (
+        str(name)
+        .lower()
+        .replace("(", "")
+        .replace(")", "")
+        .replace("[", "")
+        .replace("]", "")
+        .replace(" ", "_")
+    )
+
+  def _wi_build_sim_input():
+    """Builds the simulated model row, matching columns by normalized name.
+
+    Returns (sim_df, applied_labels, unmapped_levers).
+    """
+    sim_df = student_data.copy()
+    model_cols = {_wi_norm(c): c for c in student_data.columns}
+    scaler_idx = {}
+    if (
+        scaler is not None
+        and hasattr(scaler, "feature_names_in_")
+        and hasattr(scaler, "mean_")
+        and hasattr(scaler, "scale_")
+    ):
+      scaler_idx = {
+          _wi_norm(c): i for i, c in enumerate(list(scaler.feature_names_in_))
+      }
+    applied, unmapped = [], []
+    for lever in wi_levers:
+      new_val = lever["cast"](wi_current[lever["id"]])
+      if _wi_matches(lever, new_val, lever["base"]):
+        continue
+      key = _wi_norm(lever["raw"])
+      model_col = model_cols.get(key)
+      if model_col is None:
+        unmapped.append(lever)
+        continue
+      if key in scaler_idx:
+        i = scaler_idx[key]
+        scale_val = float(scaler.scale_[i])
+        sim_df[model_col] = (
+            (float(new_val) - float(scaler.mean_[i])) / scale_val
+            if scale_val != 0
+            else 0.0
+        )
+      else:
+        sim_df[model_col] = new_val
+      applied.append(lever["label"])
+    return sim_df[features], applied, unmapped
+
+  wi_unmapped = []
+  if wi_modified:
+    sim_model_df, _wi_applied, wi_unmapped = _wi_build_sim_input()
+    sim_prob = float(model.predict_proba(sim_model_df)[0][1])
+  else:
+    sim_model_df = None
+    sim_prob = float(prob_risk)
+
+  prob_diff = sim_prob - prob_risk
+  has_delta = round(prob_diff * 100, 1) != 0.0
+  sim_tier, _ = get_risk_tier(sim_prob, risk_threshold)
+
+  cf_pdf_payload = {
+      "baseline_risk_pct": prob_risk * 100,
+      "simulated_risk_pct": sim_prob * 100,
+      "delta_pp": prob_diff * 100 if has_delta else 0.0,
+      "simulated_tier": sim_tier,
+      "changes_summary": (
+          "; ".join(changes_list) if changes_list else "No lever changes"
+      ),
+  }
+  st.session_state[f"cf_pdf_payload_{student_idx}"] = cf_pdf_payload
+
+  # ---------------------------------------------------------
+  # RENDER
   # ---------------------------------------------------------
   st.markdown("<br>", unsafe_allow_html=True)
-  with st.expander(
-      "🧪 Interactive 'What-If' Scenario Simulator (Counterfactual Analysis)",
-      expanded=False,
-  ):
-    is_xyz_cohort = "XYZ" in selected_dataset or "UCI" in selected_dataset
-    cf_owner_key = "cf_active_student_key"
-    current_cf_token = f"{dataset_path}_{student_idx}"
-
-    if is_xyz_cohort:
-      base_tuition_int = (
-          1
-          if get_raw_col("tuition_fees_up_to_date", 1, student_raw)
-          in [1, "1", True]
-          else 0
-      )
-      base_grade_val = float(
-          np.clip(
-              float(
-                  get_raw_col(
-                      "curricular_units_1st_sem_(grade)", 10.0, student_raw
-                  )
-              ),
-              0.0,
-              20.0,
-          )
-      )
-
-      tuition_state_key = f"cf_tuition_val_{current_cf_token}"
-      grade_state_key = f"cf_grade_val_{current_cf_token}"
-      preset_state_key = f"cf_preset_val_{current_cf_token}"
-
-      if st.session_state.get(cf_owner_key) != current_cf_token:
-        st.session_state[cf_owner_key] = current_cf_token
-        st.session_state[tuition_state_key] = base_tuition_int
-        st.session_state[grade_state_key] = round(base_grade_val, 2)
-        st.session_state[preset_state_key] = "Custom / Manual"
-
-      if tuition_state_key not in st.session_state:
-        st.session_state[tuition_state_key] = base_tuition_int
-      if grade_state_key not in st.session_state:
-        st.session_state[grade_state_key] = round(base_grade_val, 2)
-
-      def _on_xyz_preset_change():
-        choice = st.session_state.get(preset_state_key)
-        if choice == "Baseline (Current Record)":
-          st.session_state[tuition_state_key] = base_tuition_int
-          st.session_state[grade_state_key] = round(base_grade_val, 2)
-        elif choice == "Tuition Cleared (Paid Up-to-Date)":
-          st.session_state[tuition_state_key] = 1
-        elif choice == "Tuition in Arrears (Unpaid)":
-          st.session_state[tuition_state_key] = 0
-        elif choice == "Grade Improvement (+2.0 pts)":
-          st.session_state[grade_state_key] = round(
-              min(20.0, base_grade_val + 2.0), 2
-          )
-        elif choice == "Combined Support (Paid + Grade Boost)":
-          st.session_state[tuition_state_key] = 1
-          st.session_state[grade_state_key] = round(
-              min(20.0, max(14.0, base_grade_val + 2.5)), 2
-          )
-
-      def _reset_xyz_baseline():
-        st.session_state[tuition_state_key] = base_tuition_int
-        st.session_state[grade_state_key] = round(base_grade_val, 2)
-        st.session_state[preset_state_key] = "Baseline (Current Record)"
-
-      cur_t_val = st.session_state.get(tuition_state_key, base_tuition_int)
-      cur_g_val = st.session_state.get(grade_state_key, round(base_grade_val, 2))
-      has_active_overrides = (int(cur_t_val) != base_tuition_int) or (
-          abs(float(cur_g_val) - base_grade_val) >= 0.01
-      )
-      mode_badge_html = (
-          '<span class="cf-mod-badge-active">● Active Scenario Overrides</span>'
-          if has_active_overrides
-          else '<span class="cf-mod-badge-idle">○ Baseline State</span>'
-      )
-
-      st.markdown(
-          f"""
-          <div class="cf-header-strip">
-              <span style="font-size:0.82rem; color:#475569;">
-                  Modify actionable student indicators below to preview risk and SHAP shifts.
-              </span>
-              {mode_badge_html}
-          </div>
-          """,
-          unsafe_allow_html=True,
-      )
-
-      with st.container(border=True):
-        st.markdown(
-            '<div class="cf-section-label">Scenario Preset &amp; Actionable Levers</div>',
-            unsafe_allow_html=True,
-        )
-        p_col, r_col = st.columns([3.6, 1.2], vertical_alignment="bottom")
-        with p_col:
-          st.selectbox(
-              "Preset Scenario",
-              options=[
-                  "Custom / Manual",
-                  "Baseline (Current Record)",
-                  "Tuition Cleared (Paid Up-to-Date)",
-                  "Tuition in Arrears (Unpaid)",
-                  "Grade Improvement (+2.0 pts)",
-                  "Combined Support (Paid + Grade Boost)",
-              ],
-              key=preset_state_key,
-              on_change=_on_xyz_preset_change,
-          )
-        with r_col:
-          st.button(
-              "↺ Reset Baseline",
-              key=f"cf_reset_btn_{current_cf_token}",
-              on_click=_reset_xyz_baseline,
-              use_container_width=True,
-          )
-
-        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
-        c1, c2 = st.columns(2, gap="large")
-        with c1:
-          with st.container(border=True):
-            sim_tuition = st.radio(
-                "Lever 1 — Tuition Fee Status",
-                options=[1, 0],
-                format_func=lambda v: (
-                    "✅ Paid Up-to-Date (1)"
-                    if v == 1
-                    else "🚨 Outstanding Arrears (0)"
-                ),
-                key=tuition_state_key,
-            )
-            base_t_label = (
-                "Paid Up-to-Date (1)" if base_tuition_int == 1 else "Arrears (0)"
-            )
-            st.caption(f"Baseline: **{base_t_label}**")
-
-        with c2:
-          with st.container(border=True):
-            sim_grade = st.slider(
-                "Lever 2 — 1st Sem Average Grade (0.0–20.0)",
-                min_value=0.0,
-                max_value=20.0,
-                step=0.25,
-                key=grade_state_key,
-            )
-            st.caption(
-                f"Baseline: **{base_grade_val:.2f} / 20.00** &nbsp;|&nbsp; Delta:"
-                f" **{float(sim_grade) - base_grade_val:+.2f} pts**"
-            )
-
-      overrides_raw = {
-          "tuition_fees_up_to_date": int(sim_tuition),
-          "curricular_units_1st_sem_(grade)": float(sim_grade),
-      }
-      sim_t_label = (
-          "Paid Up-to-Date (1)" if int(sim_tuition) == 1 else "Arrears (0)"
-      )
-      comparison_rows = [
-          {
-              "Indicator": "Tuition Fee Status",
-              "Baseline": base_t_label,
-              "Simulated": sim_t_label,
-              "Delta": (
-                  "Changed"
-                  if int(sim_tuition) != base_tuition_int
-                  else "Unchanged"
-              ),
-          },
-          {
-              "Indicator": "1st Sem Average Grade",
-              "Baseline": f"{base_grade_val:.2f} / 20.00",
-              "Simulated": f"{float(sim_grade):.2f} / 20.00",
-              "Delta": (
-                  f"{float(sim_grade) - base_grade_val:+.2f} pts"
-                  if abs(float(sim_grade) - base_grade_val) >= 0.01
-                  else "Unchanged"
-              ),
-          },
-      ]
-      changes_list = []
-      if int(sim_tuition) != base_tuition_int:
-        changes_list.append(f"Tuition: {base_t_label} -> {sim_t_label}")
-      if abs(float(sim_grade) - base_grade_val) >= 0.01:
-        changes_list.append(
-            f"1st Sem Grade: {base_grade_val:.2f} -> {float(sim_grade):.2f}"
-        )
-
-    else:
-      base_clicks_val = int(
-          np.clip(
-              int(get_raw_col("early_vle_clicks", 100, student_raw)), 0, 3000
-          )
-      )
-      base_score_val = float(
-          np.clip(
-              float(get_raw_col("early_avg_score", 50.0, student_raw)),
-              0.0,
-              100.0,
-          )
-      )
-
-      clicks_state_key = f"cf_clicks_val_{current_cf_token}"
-      score_state_key = f"cf_score_val_{current_cf_token}"
-      preset_state_key = f"cf_preset_val_{current_cf_token}"
-
-      if st.session_state.get(cf_owner_key) != current_cf_token:
-        st.session_state[cf_owner_key] = current_cf_token
-        st.session_state[clicks_state_key] = base_clicks_val
-        st.session_state[score_state_key] = round(base_score_val, 1)
-        st.session_state[preset_state_key] = "Custom / Manual"
-
-      if clicks_state_key not in st.session_state:
-        st.session_state[clicks_state_key] = base_clicks_val
-      if score_state_key not in st.session_state:
-        st.session_state[score_state_key] = round(base_score_val, 1)
-
-      def _on_oulad_preset_change():
-        choice = st.session_state.get(preset_state_key)
-        if choice == "Baseline (Current Record)":
-          st.session_state[clicks_state_key] = base_clicks_val
-          st.session_state[score_state_key] = round(base_score_val, 1)
-        elif choice == "VLE Engagement Boost (+250 clicks)":
-          st.session_state[clicks_state_key] = min(3000, base_clicks_val + 250)
-        elif choice == "Assessment Score Gain (+10 pts)":
-          st.session_state[score_state_key] = round(
-              min(100.0, base_score_val + 10.0), 1
-          )
-        elif choice == "Combined Support (VLE + Score Boost)":
-          st.session_state[clicks_state_key] = min(
-              3000, max(600, base_clicks_val + 300)
-          )
-          st.session_state[score_state_key] = round(
-              min(100.0, max(70.0, base_score_val + 12.0)), 1
-          )
-
-      def _reset_oulad_baseline():
-        st.session_state[clicks_state_key] = base_clicks_val
-        st.session_state[score_state_key] = round(base_score_val, 1)
-        st.session_state[preset_state_key] = "Baseline (Current Record)"
-
-      cur_c_val = st.session_state.get(clicks_state_key, base_clicks_val)
-      cur_s_val = st.session_state.get(score_state_key, round(base_score_val, 1))
-      has_active_overrides = (int(cur_c_val) != base_clicks_val) or (
-          abs(float(cur_s_val) - base_score_val) >= 0.1
-      )
-      mode_badge_html = (
-          '<span class="cf-mod-badge-active">● Active Scenario Overrides</span>'
-          if has_active_overrides
-          else '<span class="cf-mod-badge-idle">○ Baseline State</span>'
-      )
-
-      st.markdown(
-          f"""
-          <div class="cf-header-strip">
-              <span style="font-size:0.82rem; color:#475569;">
-                  Modify actionable student indicators below to preview risk and SHAP shifts.
-              </span>
-              {mode_badge_html}
-          </div>
-          """,
-          unsafe_allow_html=True,
-      )
-
-      with st.container(border=True):
-        st.markdown(
-            '<div class="cf-section-label">Scenario Preset &amp; Actionable Levers</div>',
-            unsafe_allow_html=True,
-        )
-        p_col, r_col = st.columns([3.6, 1.2], vertical_alignment="bottom")
-        with p_col:
-          st.selectbox(
-              "Preset Scenario",
-              options=[
-                  "Custom / Manual",
-                  "Baseline (Current Record)",
-                  "VLE Engagement Boost (+250 clicks)",
-                  "Assessment Score Gain (+10 pts)",
-                  "Combined Support (VLE + Score Boost)",
-              ],
-              key=preset_state_key,
-              on_change=_on_oulad_preset_change,
-          )
-        with r_col:
-          st.button(
-              "↺ Reset Baseline",
-              key=f"cf_reset_btn_{current_cf_token}",
-              on_click=_reset_oulad_baseline,
-              use_container_width=True,
-          )
-
-        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
-        c1, c2 = st.columns(2, gap="large")
-        with c1:
-          with st.container(border=True):
-            sim_clicks = st.slider(
-                "Lever 1 — Early VLE Interactions (Clicks)",
-                min_value=0,
-                max_value=3000,
-                step=50,
-                key=clicks_state_key,
-            )
-            st.caption(
-                f"Baseline: **{base_clicks_val:,} clicks** &nbsp;|&nbsp; Delta:"
-                f" **{int(sim_clicks) - base_clicks_val:+,}**"
-            )
-
-        with c2:
-          with st.container(border=True):
-            sim_score = st.slider(
-                "Lever 2 — Early Assessment Avg Score (0–100)",
-                min_value=0.0,
-                max_value=100.0,
-                step=1.0,
-                key=score_state_key,
-            )
-            st.caption(
-                f"Baseline: **{base_score_val:.1f} / 100.0** &nbsp;|&nbsp; Delta:"
-                f" **{float(sim_score) - base_score_val:+.1f} pts**"
-            )
-
-      overrides_raw = {
-          "early_vle_clicks": int(sim_clicks),
-          "early_avg_score": float(sim_score),
-      }
-      comparison_rows = [
-          {
-              "Indicator": "Early VLE Interactions",
-              "Baseline": f"{base_clicks_val:,} Clicks",
-              "Simulated": f"{int(sim_clicks):,} Clicks",
-              "Delta": (
-                  f"{int(sim_clicks) - base_clicks_val:+,} clicks"
-                  if int(sim_clicks) != base_clicks_val
-                  else "Unchanged"
-              ),
-          },
-          {
-              "Indicator": "Early Assessment Avg Score",
-              "Baseline": f"{base_score_val:.1f} / 100.0",
-              "Simulated": f"{float(sim_score):.1f} / 100.0",
-              "Delta": (
-                  f"{float(sim_score) - base_score_val:+.1f} pts"
-                  if abs(float(sim_score) - base_score_val) >= 0.1
-                  else "Unchanged"
-              ),
-          },
-      ]
-      changes_list = []
-      if int(sim_clicks) != base_clicks_val:
-        changes_list.append(
-            f"VLE Clicks: {base_clicks_val:,} -> {int(sim_clicks):,}"
-        )
-      if abs(float(sim_score) - base_score_val) >= 0.1:
-        changes_list.append(
-            f"Early Score: {base_score_val:.1f} -> {float(sim_score):.1f}"
-        )
-
-    # Compute counterfactual prediction
-    sim_model_df = build_counterfactual_model_input(
-        base_model_row=student_data,
-        base_raw_row=student_raw,
-        overrides_raw=overrides_raw,
-        scaler=scaler,
-        features=features,
+  # Collapsed by default; the label is static on purpose (a changing label
+  # would make Streamlit treat it as a new element and collapse it again).
+  with st.expander("🔮 What-If Scenario Simulator", expanded=False):
+    # Header
+    wi_pill = (
+        '<span class="wi-pill wi-pill-on">● Scenario active</span>'
+        if wi_modified
+        else '<span class="wi-pill">○ Baseline · no changes</span>'
     )
-    sim_prob = float(model.predict_proba(sim_model_df)[0][1])
-    prob_diff = sim_prob - prob_risk
-    sim_tier, _ = get_risk_tier(sim_prob, risk_threshold)
+    st.markdown(
+        _wi_html(f"""
+        <div class="wi-head">
+            <div>
+                <div class="wi-sub">Explore how changes in {wi_intro} could shift Student #{student_idx}'s predicted dropout risk.</div>
+            </div>
+            {wi_pill}
+        </div>
+        """),
+        unsafe_allow_html=True,
+    )
 
-    cf_pdf_payload = {
-        "baseline_risk_pct": prob_risk * 100,
-        "simulated_risk_pct": sim_prob * 100,
-        "delta_pp": prob_diff * 100,
-        "simulated_tier": sim_tier,
-        "changes_summary": (
-            "; ".join(changes_list)
-            if changes_list
-            else "No lever changes from baseline"
-        ),
-    }
-    st.session_state[f"cf_pdf_payload_{student_idx}"] = cf_pdf_payload
-
-    # --- STEP 2: SIMULATED RISK IMPACT ---
-    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
-    with st.container(border=True):
-      st.markdown(
-          '<div class="cf-section-label">Simulated Risk Outcome</div>',
-          unsafe_allow_html=True,
+    # Quick scenarios (one-click presets)
+    st.markdown(
+        '<div class="wi-label">Quick scenarios</div>', unsafe_allow_html=True
+    )
+    wi_btn_cols = st.columns(len(wi_presets) + 1, gap="small")
+    for i, preset in enumerate(wi_presets):
+      already_set = all(
+          _wi_matches(wi_by_id[lid], wi_current[lid], target)
+          for lid, target in preset["set"].items()
+      )
+      with wi_btn_cols[i]:
+        st.button(
+            preset["label"],
+            key=f"wi_preset_{i}_{wi_token}",
+            on_click=_wi_apply,
+            args=(preset["set"],),
+            help=(
+                "Already applied to this student."
+                if already_set
+                else preset["help"]
+            ),
+            disabled=already_set,
+            use_container_width=True,
+        )
+    with wi_btn_cols[-1]:
+      st.button(
+          "↺ Reset",
+          key=f"wi_reset_{wi_token}",
+          on_click=_wi_reset,
+          help="Return all levers to the student's recorded values.",
+          disabled=not wi_modified,
+          use_container_width=True,
       )
 
-      m_a, m_b, m_c = st.columns([1, 1, 1.2], gap="medium")
-      with m_a:
-        st.metric(
-            label="Baseline Risk",
-            value=f"{prob_risk * 100:.1f}%",
-            help="Original model dropout probability for this student.",
-        )
-      with m_b:
-        st.metric(
-            label="Simulated Risk",
-            value=f"{sim_prob * 100:.1f}%",
-            delta=f"{prob_diff * 100:+.1f} pp",
-            delta_color="inverse",
-            help="Percentage-point shift relative to baseline risk.",
-        )
-      with m_c:
-        if sim_prob >= 0.70:
-          b_bg, b_bd, b_fg, sim_bar_hex = (
-              "#FEF2F2",
-              "#FCA5A5",
-              "#991B1B",
-              "#EF4444",
-          )
-        elif sim_prob >= risk_threshold:
-          b_bg, b_bd, b_fg, sim_bar_hex = (
-              "#FFFBEB",
-              "#FDE68A",
-              "#92400E",
-              "#F59E0B",
-          )
-        else:
-          b_bg, b_bd, b_fg, sim_bar_hex = (
-              "#ECFDF5",
-              "#A7F3D0",
-              "#065F46",
-              "#10B981",
-          )
+    left_col, right_col = st.columns([1, 1.1], gap="large")
 
-        thresh_note = (
-            f"Above {int(risk_threshold * 100)}% trigger line"
-            if sim_prob >= risk_threshold
-            else f"Below {int(risk_threshold * 100)}% trigger line"
-        )
-        st.markdown(
-            f"""
-            <div class="cf-band-card" style="background-color:{b_bg}; border:1px solid {b_bd}; color:{b_fg};">
-                <div style="font-size:0.69rem; font-weight:700; text-transform:uppercase; opacity:0.85;">Simulated Risk Tier</div>
-                <div style="font-size:0.96rem; font-weight:800; margin-top:2px;">{sim_tier}</div>
-                <div style="font-size:0.73rem; font-weight:600; margin-top:4px; opacity:0.92;">{thresh_note}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    # ---- LEFT: levers ----
+    with left_col:
+      st.markdown(
+          '<div class="wi-label">Adjust levers</div>', unsafe_allow_html=True
+      )
+      for lever in wi_levers:
+        lever_key = _wi_key(lever["id"])
+        with st.container(border=True):
+          if lever["kind"] == "toggle":
+            st.toggle(lever["label"], key=lever_key, help=lever["help"])
+          else:
+            st.slider(
+                lever["label"],
+                min_value=lever["min"],
+                max_value=lever["max"],
+                step=lever["step"],
+                key=lever_key,
+                help=lever["help"],
+            )
+          lever_val = st.session_state[lever_key]
+          base_txt = lever["fmt"](lever["base"])
+          if _wi_matches(lever, lever_val, lever["base"]):
+            st.caption(f"Baseline **{base_txt}** · no change")
+          else:
+            st.caption(
+                f"Baseline **{base_txt}** → Scenario"
+                f" **{lever['fmt'](lever_val)}** ·"
+                f" :blue[{lever['dfmt'](lever_val)}]"
+            )
 
-      base_pct_clamped = float(np.clip(prob_risk * 100, 0.0, 100.0))
-      sim_pct_clamped = float(np.clip(sim_prob * 100, 0.0, 100.0))
-      thresh_pct_clamped = float(np.clip(risk_threshold * 100, 0.0, 100.0))
+    # ---- RIGHT: projected impact ----
+    with right_col:
+      st.markdown(
+          '<div class="wi-label">Projected impact</div>', unsafe_allow_html=True
+      )
+      if sim_prob >= 0.70:
+        r_bg, r_bd, r_fg, bar_hex = "#FEF2F2", "#FECACA", "#991B1B", "#EF4444"
+      elif sim_prob >= risk_threshold:
+        r_bg, r_bd, r_fg, bar_hex = "#FFFBEB", "#FDE68A", "#92400E", "#F59E0B"
+      else:
+        r_bg, r_bd, r_fg, bar_hex = "#ECFDF5", "#A7F3D0", "#065F46", "#10B981"
+
+      if not wi_modified:
+        chip_html = '<span class="wi-chip wi-chip-flat">Baseline</span>'
+        big_caption = "Current predicted risk"
+      elif not has_delta:
+        chip_html = '<span class="wi-chip wi-chip-flat">No measurable change</span>'
+        big_caption = "Simulated risk"
+      elif prob_diff < 0:
+        chip_html = (
+            f'<span class="wi-chip wi-chip-good">▼ {abs(prob_diff) * 100:.1f} pp'
+            " lower</span>"
+        )
+        big_caption = "Simulated risk"
+      else:
+        chip_html = (
+            f'<span class="wi-chip wi-chip-bad">▲ {prob_diff * 100:.1f} pp'
+            " higher</span>"
+        )
+        big_caption = "Simulated risk"
+
+      base_w = float(np.clip(prob_risk * 100, 0.0, 100.0))
+      sim_w = float(np.clip(sim_prob * 100, 0.0, 100.0))
+      th_w = float(np.clip(risk_threshold * 100, 0.0, 100.0))
 
       st.markdown(
-          f"""
-          <div class="cf-bar-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:0.74rem; font-weight:600; color:#475569;">
-                  <span>Baseline: <b>{prob_risk * 100:.1f}%</b> &nbsp;→&nbsp; Simulated: <b style="color:{sim_bar_hex};">{sim_prob * 100:.1f}%</b></span>
-                  <span>Alert Threshold: <b>{int(risk_threshold * 100)}%</b></span>
+          _wi_html(f"""
+          <div class="wi-result" style="background:{r_bg}; border-color:{r_bd}; color:{r_fg};">
+              <div class="wi-result-top">
+                  <span class="wi-result-cap">{big_caption}</span>
+                  {chip_html}
               </div>
-              <div class="cf-bar-track">
-                  <div class="cf-bar-fill-base" style="width:{base_pct_clamped:.1f}%;"></div>
-                  <div class="cf-bar-fill-sim" style="width:{sim_pct_clamped:.1f}%; background:{sim_bar_hex};"></div>
-                  <div class="cf-thresh-marker" style="left:{thresh_pct_clamped:.1f}%;" title="Alert Threshold ({int(risk_threshold * 100)}%)"></div>
+              <div class="wi-big">{sim_prob * 100:.1f}%</div>
+              <span class="wi-tier">{sim_tier}</span>
+              <div class="wi-meter">
+                  <div class="wi-meter-base" style="width:{base_w:.1f}%;"></div>
+                  <div class="wi-meter-sim" style="width:{sim_w:.1f}%; background:{bar_hex};"></div>
+                  <div class="wi-meter-th" style="left:{th_w:.1f}%;"></div>
+              </div>
+              <div class="wi-legend">
+                  <span>Baseline <b>{prob_risk * 100:.1f}%</b></span>
+                  <span>Alert threshold <b>{int(risk_threshold * 100)}%</b></span>
               </div>
           </div>
-          """,
+          """),
           unsafe_allow_html=True,
       )
 
-      comparison_rows.append({
-          "Indicator": "Predicted Dropout Probability",
-          "Baseline": f"{prob_risk * 100:.1f}%",
-          "Simulated": f"{sim_prob * 100:.1f}%",
-          "Delta": f"{prob_diff * 100:+.1f} pp",
-      })
-      st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
-      st.dataframe(
-          pd.DataFrame(comparison_rows),
-          use_container_width=True,
-          hide_index=True,
+      crossed_down = (prob_risk >= risk_threshold) and (
+          sim_prob < risk_threshold
       )
-
-    # --- STEP 3: SHAP DELTA COMPARISON ---
-    st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
-    with st.container(border=True):
+      crossed_up = (prob_risk < risk_threshold) and (sim_prob >= risk_threshold)
+      thr_pct = int(risk_threshold * 100)
+      if not wi_modified:
+        summary_msg = (
+            "Pick a quick scenario or adjust a lever to see how the predicted"
+            " risk responds."
+        )
+      elif crossed_down:
+        summary_msg = (
+            f"These changes bring risk <b>below the {thr_pct}% alert"
+            f" threshold</b> ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+        )
+      elif crossed_up:
+        summary_msg = (
+            f"These changes push risk <b>to or above the {thr_pct}% alert"
+            f" threshold</b> ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+        )
+      elif not has_delta:
+        summary_msg = (
+            "These levers produce little change in the risk score for this"
+            " student."
+        )
+      elif prob_diff < 0:
+        summary_msg = (
+            f"Estimated risk drops by <b>{abs(prob_diff) * 100:.1f} percentage"
+            f" points</b> ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+        )
+      else:
+        summary_msg = (
+            f"Estimated risk rises by <b>{prob_diff * 100:.1f} percentage"
+            f" points</b> ({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
+        )
       st.markdown(
-          '<div class="cf-section-label">Feature Attribution Shift (ΔSHAP)</div>',
+          f'<div class="wi-insight">{summary_msg}</div>',
           unsafe_allow_html=True,
       )
-      st.caption(
-          "Top features ranked by absolute SHAP change (green = reduces risk "
-          "contribution; red = increases risk contribution)."
-      )
 
+      if wi_modified and wi_unmapped:
+        for lever in wi_unmapped:
+          near = [
+              c
+              for c in features
+              if any(h in _wi_norm(c) for h in lever.get("hint", []))
+          ]
+          st.warning(
+              f"**{lever['label']}** could not be matched to a model feature,"
+              " so changing it has no effect on the prediction."
+              + (f" Similar model columns: {', '.join(near[:6])}." if near else ""),
+              icon="⚠️",
+          )
+
+    # ---- BOTTOM: which model drivers moved ----
+    st.markdown(
+        '<div class="wi-label">Which factors moved? (ΔSHAP)</div>',
+        unsafe_allow_html=True,
+    )
+    if not wi_modified:
+      st.info(
+          "Change a lever or choose a quick scenario to see which model"
+          " drivers shift.",
+          icon="💡",
+      )
+    else:
       shap_delta_df = compute_shap_delta_df(
           explainer=explainer,
           base_model_row=student_data,
           sim_model_row=sim_model_df,
           features=features,
-          top_n=6,
+          top_n=5,
       )
-
-      chart_col, tbl_col = st.columns([1.25, 1.0], gap="medium")
-
-      with chart_col:
-        delta_plot_df = shap_delta_df.sort_values(by="Delta_SHAP", ascending=True)
+      if len(shap_delta_df) == 0:
+        st.caption("No driver shifts to display for this scenario.")
+      else:
+        st.caption(
+            "ΔSHAP = Simulated − Baseline. Green bars lower the risk"
+            " contribution; red bars raise it."
+        )
+        delta_plot_df = shap_delta_df.sort_values(
+            by="Delta_SHAP", ascending=True
+        )
         delta_colors = [
-            "#EF4444" if d > 0 else "#10B981"
-            for d in delta_plot_df["Delta_SHAP"]
+            "#EF4444" if d > 0 else "#10B981" for d in delta_plot_df["Delta_SHAP"]
         ]
         delta_labels = [f" {d:+.3f}" for d in delta_plot_df["Delta_SHAP"]]
-
         fig_delta = go.Figure(
             go.Bar(
                 x=delta_plot_df["Delta_SHAP"],
@@ -2633,79 +2884,28 @@ with tab3:
                 cliponaxis=False,
             )
         )
-        x_min_d = min(float(delta_plot_df["Delta_SHAP"].min()), -0.20) - 0.45
-        x_max_d = max(float(delta_plot_df["Delta_SHAP"].max()), 0.20) + 0.45
+        x_min_d = min(float(delta_plot_df["Delta_SHAP"].min()), -0.15) - 0.45
+        x_max_d = max(float(delta_plot_df["Delta_SHAP"].max()), 0.15) + 0.45
         fig_delta.update_layout(
             xaxis=dict(
-                title="ΔSHAP (Simulated − Baseline)",
                 zeroline=True,
-                zerolinewidth=2,
-                zerolinecolor="#64748B",
+                zerolinewidth=1.5,
+                zerolinecolor="#94A3B8",
                 showgrid=True,
                 gridcolor="#F1F5F9",
                 range=[x_min_d, x_max_d],
             ),
             yaxis=dict(showgrid=False, tickfont=dict(size=11, color="#1E293B")),
-            height=245,
-            margin=dict(l=8, r=70, t=12, b=20),
+            height=230,
+            margin=dict(l=8, r=70, t=8, b=15),
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
         )
         st.plotly_chart(fig_delta, use_container_width=True)
 
-      with tbl_col:
-        delta_table_df = shap_delta_df[
-            [
-                "Friendly_Feature",
-                "Baseline_SHAP",
-                "Simulated_SHAP",
-                "Delta_SHAP",
-            ]
-        ].rename(
-            columns={
-                "Friendly_Feature": "Feature",
-                "Baseline_SHAP": "Base",
-                "Simulated_SHAP": "Sim",
-                "Delta_SHAP": "ΔSHAP",
-            }
-        )
-        st.dataframe(
-            delta_table_df.style.format({
-                "Base": "{:+.2f}",
-                "Sim": "{:+.2f}",
-                "ΔSHAP": "{:+.3f}",
-            }),
-            use_container_width=True,
-            hide_index=True,
-            height=245,
-        )
-
-    if abs(prob_diff) < 0.0005:
-      interp_summary = (
-          f"Simulated inputs show no measurable change ({prob_risk * 100:.1f}% "
-          f"→ {sim_prob * 100:.1f}%) for Student #{student_idx}."
-      )
-    elif prob_diff < 0:
-      interp_summary = (
-          f"Simulated adjustments lower estimated dropout risk for Student "
-          f"#{student_idx} by <b>{abs(prob_diff) * 100:.1f} percentage points</b> "
-          f"({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
-      )
-    else:
-      interp_summary = (
-          f"Simulated adjustments raise estimated dropout risk for Student "
-          f"#{student_idx} by <b>+{prob_diff * 100:.1f} percentage points</b> "
-          f"({prob_risk * 100:.1f}% → {sim_prob * 100:.1f}%)."
-      )
-
-    st.markdown(
-        f"""
-        <div class="cf-note-box">
-            <strong>Takeaway:</strong> {interp_summary}<br>
-            <span style="color:#64748B;"><strong>Note:</strong> Counterfactual and ΔSHAP results illustrate model sensitivity to indicator changes on a cloned record and are intended to guide advising discussions rather than infer causal effects.</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    st.caption(
+        "Sensitivity preview on a cloned record for advising planning; it does"
+        " not imply guaranteed outcomes or causal effects."
     )
 
   # Render PDF download button with latest simulated counterfactual state
